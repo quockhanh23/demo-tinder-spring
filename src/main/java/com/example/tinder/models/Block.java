@@ -3,6 +3,8 @@ package com.example.tinder.models;
 
 import com.example.tinder.common.BlockStatus;
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -27,8 +29,12 @@ public class Block {
     private Long id;
     private Date createdAt = new Date();
     private Date updatedAt;
+    @Enumerated(EnumType.STRING)          // lưu tên (ACTIVE...), không lưu số thứ tự
+    @JdbcTypeCode(SqlTypes.VARCHAR)       // cột varchar (không dùng kiểu enum riêng của MySQL)
+    @Column(length = 20)
     private BlockStatus status;
-    @NotNull
+    // Server tự điền từ token (CurrentUser), client không cần gửi -> không đặt @NotNull (validate chạy trước khi điền)
+    @Column(nullable = false)
     private Long idUserAction;
     @NotNull
     private Long idUserAffected;

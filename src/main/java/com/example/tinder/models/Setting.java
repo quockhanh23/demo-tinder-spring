@@ -6,7 +6,6 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-import jakarta.validation.constraints.NotNull;
 import java.util.Date;
 
 @Entity
@@ -36,7 +35,8 @@ public class Setting {
     private String smoke;
     @Column(length = 20)
     private String drinkAlcohol;
-    @NotNull
+    // Server tự điền từ token (CurrentUser), client không cần gửi -> không đặt @NotNull (validate chạy trước khi điền)
+    @Column(nullable = false)
     private Long idUser;
     private boolean defaultSetting;
     private Date createdAt = new Date();

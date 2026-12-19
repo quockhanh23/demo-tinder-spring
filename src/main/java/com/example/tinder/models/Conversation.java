@@ -26,6 +26,6 @@ public class Conversation {
     private Date updatedAt;
     @Column(length = 20)
     private String status;
-    private String senderId;
-    private String recipientId;
+    private Long senderId;
+    private Long recipientId;
 }

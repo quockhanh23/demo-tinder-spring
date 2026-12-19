@@ -66,10 +66,8 @@ public class ReportServiceImpl implements ReportService {
             if (userService.isAdmin(report.getIdUserReported())) {
                 throw new InvalidException("Không thể khoá tài khoản admin");
             }
-            // Khoá tài khoản + đóng mọi báo cáo đang chờ về người này
+            // Khoá tài khoản (actionsUser đóng luôn mọi báo cáo đang chờ về người này)
             userService.actionsUser(report.getIdUserReported(), UserStatus.BANED);
-            reportRepository.updateStatusByReportedUser(report.getIdUserReported(),
-                    MessageConstants.REPORT_PENDING, MessageConstants.REPORT_RESOLVED, new Date());
         } else {
             report.setStatus(MessageConstants.REPORT_REJECTED);
             report.setUpdatedAt(new Date());

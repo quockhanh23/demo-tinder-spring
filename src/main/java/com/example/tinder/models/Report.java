@@ -24,7 +24,8 @@ public class Report {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-    @NotNull
+    // Server tự điền từ token (CurrentUser), client không cần gửi -> không đặt @NotNull (validate chạy trước khi điền)
+    @Column(nullable = false)
     private Long idUserReport;
     @NotNull
     private Long idUserReported;

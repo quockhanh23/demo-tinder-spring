@@ -7,6 +7,8 @@ import com.example.tinder.models.User;
 import com.example.tinder.repositories.RoleRepository;
 import com.example.tinder.repositories.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.annotation.Order;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
 
@@ -19,11 +21,13 @@ import java.util.Set;
  * 2 role ADMIN / USER và tài khoản admin (admin / admin123).
  */
 @Component
+@Order(2) // chạy sau SchemaMigration
 @RequiredArgsConstructor
 public class DataInitializer implements CommandLineRunner {
 
     private final RoleRepository roleRepository;
     private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
 
     @Override
     public void run(String... args) {
@@ -33,7 +37,7 @@ public class DataInitializer implements CommandLineRunner {
         if (!userRepository.existsByUsername("admin")) {
             User user = new User();
             user.setUsername("admin");
-            user.setPassword("admin123");
+            user.setPassword(passwordEncoder.encode("admin123"));
             user.setFullName("Administrator");
             user.setStatus(UserStatus.ACTIVE);
             user.setRoles(new HashSet<>(Set.of(admin)));

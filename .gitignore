@@ -31,3 +31,6 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Bi mat (mat khau DB, API key) ###
+src/main/resources/secrets.properties

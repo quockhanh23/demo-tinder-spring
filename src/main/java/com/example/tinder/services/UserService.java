@@ -32,4 +32,6 @@ public interface UserService {
     void checkAdmin(Long idUser);
 
     boolean isAdmin(Long idUser);
+
+    void checkCanView(Long viewerId, Long targetId);
 }

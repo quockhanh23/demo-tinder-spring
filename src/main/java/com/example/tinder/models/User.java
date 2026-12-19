@@ -2,6 +2,8 @@ package com.example.tinder.models;
 
 import com.example.tinder.common.UserStatus;
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -14,6 +16,9 @@ import java.util.Set;
 // Index giúp các câu query tìm theo những cột này nhanh hơn
 @Table(indexes = {
         @Index(name = "idx_user_username", columnList = "username")
+}, uniqueConstraints = {
+        // Không cho 2 tài khoản trùng tên đăng nhập (kể cả khi đăng ký cùng lúc)
+        @UniqueConstraint(name = "uk_user_username", columnNames = "username")
 })
 @Getter
 @Setter
@@ -40,6 +45,9 @@ public class User {
     private String coverImage;
     private Date createdAt = new Date();
     private Date updatedAt;
+    @Enumerated(EnumType.STRING)          // lưu tên (ACTIVE...), không lưu số thứ tự
+    @JdbcTypeCode(SqlTypes.VARCHAR)       // cột varchar (không dùng kiểu enum riêng của MySQL)
+    @Column(length = 20)
     private UserStatus status;
     @Column(length = 10)
     private String gender;

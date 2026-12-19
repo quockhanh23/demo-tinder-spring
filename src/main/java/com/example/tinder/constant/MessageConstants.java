@@ -2,6 +2,8 @@ package com.example.tinder.constant;
 
 public class MessageConstants {
 
+    public static final int MIN_AGE = 18;
+
     public static final String NOT_FOUND = "Không tìm thấy";
 
     public static final String ROLE_ADMIN = "ADMIN";

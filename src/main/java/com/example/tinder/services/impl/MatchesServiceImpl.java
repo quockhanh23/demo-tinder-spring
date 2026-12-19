@@ -1,6 +1,7 @@
 package com.example.tinder.services.impl;
 
 import com.example.tinder.common.BlockStatus;
+import com.example.tinder.common.UserStatus;
 import com.example.tinder.constant.MessageConstants;
 import com.example.tinder.dto.UserInfo;
 import com.example.tinder.exception.InvalidException;
@@ -9,6 +10,7 @@ import com.example.tinder.models.DislikeUser;
 import com.example.tinder.models.DropHeartMessage;
 import com.example.tinder.models.LikeUser;
 import com.example.tinder.models.Matches;
+import com.example.tinder.models.User;
 import com.example.tinder.repositories.BlockRepository;
 import com.example.tinder.repositories.ConversationRepository;
 import com.example.tinder.repositories.DislikeUserRepository;
@@ -19,6 +21,7 @@ import com.example.tinder.repositories.UserRepository;
 import com.example.tinder.services.ConversationService;
 import com.example.tinder.services.MatchesService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,6 +32,7 @@ import java.util.Date;
 import java.util.Map;
 import java.util.Objects;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class MatchesServiceImpl implements MatchesService {
@@ -46,8 +50,14 @@ public class MatchesServiceImpl implements MatchesService {
     @Override
     @Transactional
     public boolean like(Long idUserAction, Long idUserAffected) {
+        // Khoá trước mọi câu đọc khác: 2 người like nhau cùng lúc sẽ chạy lần lượt,
+        // người sau chắc chắn thấy like của người trước -> không sót / không tạo trùng match
+        lockPair(idUserAction, idUserAffected);
         checkValid(idUserAction, idUserAffected);
+        checkActive(idUserAffected);
         checkNotBlocked(idUserAction, idUserAffected);
+        // Đổi ý: trước đó đã dislike thì bỏ dislike
+        dislikeUserRepository.deleteByIdUserActionAndIdUserAffected(idUserAction, idUserAffected);
         if (!likeUserRepository.existsByIdUserActionAndIdUserAffected(idUserAction, idUserAffected)) {
             LikeUser likeUser = new LikeUser();
             likeUser.setIdUserAction(idUserAction);
@@ -69,7 +79,7 @@ public class MatchesServiceImpl implements MatchesService {
             matchesRepository.save(matches);
 
             Conversation conversation = conversationService
-                    .saveConversation(String.valueOf(idUserAction), String.valueOf(idUserAffected));
+                    .saveConversation(idUserAction, idUserAffected);
             // Nếu trước đó đã bỏ match rồi match lại thì mở lại cuộc trò chuyện cũ
             if (MessageConstants.CONVERSATION_UNMATCHED.equals(conversation.getStatus())) {
                 conversation.setStatus(null);
@@ -80,7 +90,12 @@ public class MatchesServiceImpl implements MatchesService {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
-                    notifyMatch(idUserAction, idUserAffected, idConversation);
+                    // Match đã lưu xong: gửi thông báo lỗi thì chỉ ghi log, không biến request thành lỗi 500
+                    try {
+                        notifyMatch(idUserAction, idUserAffected, idConversation);
+                    } catch (RuntimeException e) {
+                        log.warn("Gửi thông báo match {} - {} thất bại: {}", idUserAction, idUserAffected, e.getMessage());
+                    }
                 }
             });
         }
@@ -88,8 +103,15 @@ public class MatchesServiceImpl implements MatchesService {
     }
 
     @Override
+    @Transactional
     public void dislike(Long idUserAction, Long idUserAffected) {
+        lockPair(idUserAction, idUserAffected);
         checkValid(idUserAction, idUserAffected);
+        if (matchesRepository.existsMatch(idUserAction, idUserAffected)) {
+            throw new InvalidException("Hai bạn đang match, hãy bỏ match trước");
+        }
+        // Đổi ý: trước đó đã like thì bỏ like (để người kia like lại cũng không match)
+        likeUserRepository.deleteByIdUserActionAndIdUserAffected(idUserAction, idUserAffected);
         if (!dislikeUserRepository.existsByIdUserActionAndIdUserAffected(idUserAction, idUserAffected)) {
             DislikeUser dislikeUser = new DislikeUser();
             dislikeUser.setIdUserAction(idUserAction);
@@ -100,19 +122,22 @@ public class MatchesServiceImpl implements MatchesService {
 
     @Override
     @Transactional
-    public void unmatch(Long idUser, Long idUserUnmatch) {
-        checkValid(idUser, idUserUnmatch);
-        if (matchesRepository.deleteMatch(idUser, idUserUnmatch) == 0) {
+    public void unMatch(Long idUser, Long idUserUnMatch) {
+        lockPair(idUser, idUserUnMatch);
+        checkValid(idUser, idUserUnMatch);
+        if (matchesRepository.deleteMatch(idUser, idUserUnMatch) == 0) {
             throw new InvalidException("Hai bạn chưa match");
         }
-        // Đổi like của người bỏ match thành dislike -> 2 người không hiện lại cho nhau khi quẹt
-        likeUserRepository.deleteByIdUserActionAndIdUserAffected(idUser, idUserUnmatch);
-        dislike(idUser, idUserUnmatch);
+        // Xoá like của CẢ 2 phía: muốn match lại thì cả 2 phải like lại từ đầu
+        // (trước đây like của người kia còn nguyên -> người bỏ match chỉ cần like lại là tự match)
+        likeUserRepository.deleteByIdUserActionAndIdUserAffected(idUserUnMatch, idUser);
+        // Like của người bỏ match được dislike() xoá và đổi thành dislike -> không hiện lại khi quẹt
+        dislike(idUser, idUserUnMatch);
 
         // Khoá cuộc trò chuyện (vẫn giữ lịch sử tin nhắn)
         try {
             Conversation conversation = conversationService
-                    .getConversation(String.valueOf(idUser), String.valueOf(idUserUnmatch));
+                    .getConversation(idUser, idUserUnMatch);
             conversation.setStatus(MessageConstants.CONVERSATION_UNMATCHED);
             conversation.setUpdatedAt(new Date());
             conversationRepository.save(conversation);
@@ -137,6 +162,7 @@ public class MatchesServiceImpl implements MatchesService {
     @Override
     public void dropHeart(Long idUserAction, Long idUserAffected) {
         checkValid(idUserAction, idUserAffected);
+        checkActive(idUserAffected);
         checkNotBlocked(idUserAction, idUserAffected);
         if (!dropHeartRepository.existsByIdUserDropHeartAndIdUserReceive(idUserAction, idUserAffected)) {
             DropHeartMessage heart = new DropHeartMessage();
@@ -146,9 +172,21 @@ public class MatchesServiceImpl implements MatchesService {
         }
     }
 
+    private void lockPair(Long a, Long b) {
+        if (a != null && b != null) userRepository.lockPair(a, b);
+    }
+
     private void checkNotBlocked(Long a, Long b) {
         if (blockRepository.existsBlockBetween(a, b, BlockStatus.BLOCKED)) {
             throw new InvalidException("Không thể thao tác với người đã block / bị block");
+        }
+    }
+
+    /** Người nhận phải còn hoạt động (không like / thả tim cho tài khoản bị khoá, đã xoá, tạm ẩn). */
+    private void checkActive(Long idUser) {
+        UserStatus status = userRepository.findById(idUser).map(User::getStatus).orElse(null);
+        if (status != null && status != UserStatus.ACTIVE) {
+            throw new InvalidException("Người dùng này hiện không hoạt động");
         }
     }
 

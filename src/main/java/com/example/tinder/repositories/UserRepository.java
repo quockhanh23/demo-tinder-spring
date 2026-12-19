@@ -12,6 +12,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.Date;
+import java.util.List;
 import java.util.Set;
 
 @Repository
@@ -29,14 +30,25 @@ public interface UserRepository extends JpaRepository<User, Long> {
     String MATCHED = " EXISTS (SELECT 1 FROM Matches m" +
             " WHERE (m.idUser1 = :idUser AND m.idUser2 = u.id) OR (m.idUser1 = u.id AND m.idUser2 = :idUser))";
 
-    User findByUsernameAndPassword(String username, String password);
+    User findByUsername(String username);
 
     boolean existsByUsername(String username);
+
+    /**
+     * Khoá 2 user tới hết transaction (SELECT ... FOR UPDATE, khoá theo thứ tự id).
+     * Dùng để like / unmatch giữa 2 người chạy lần lượt, không chồng lên nhau.
+     */
+    @Query(value = "SELECT id FROM `user` WHERE id IN (:a, :b) ORDER BY id FOR UPDATE", nativeQuery = true)
+    List<Long> lockPair(@Param("a") Long a, @Param("b") Long b);
 
     @Query(USER_INFO + "WHERE u.id IN :listId ORDER BY u.id")
     Page<UserInfo> findAllByIdIn(Pageable pageable, @Param("listId") Set<Long> listId);
 
-    @Query(USER_INFO + "WHERE u.username LIKE CONCAT('%', :searchText, '%') OR u.fullName LIKE CONCAT('%', :searchText, '%') ORDER BY u.id")
+    // searchText phải được escape bằng '!' trước khi truyền vào (xem UserServiceImpl.escapeLike),
+    // để '%' / '_' người dùng gõ được tìm đúng ký tự chứ không thành ký tự đại diện.
+    // Dùng '!' thay '\' vì '\' trong chuỗi SQL của MySQL lại là ký tự escape -> dễ lỗi cú pháp.
+    @Query(USER_INFO + "WHERE u.username LIKE CONCAT('%', :searchText, '%') ESCAPE '!'" +
+            " OR u.fullName LIKE CONCAT('%', :searchText, '%') ESCAPE '!' ORDER BY u.id")
     Page<UserInfo> getAllUserPage(Pageable pageable, @Param("searchText") String searchText);
 
     /**

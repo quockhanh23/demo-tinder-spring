@@ -4,9 +4,9 @@ import com.example.tinder.models.Conversation;
 
 public interface ConversationService {
 
-    Conversation saveConversation(String senderId, String recipientId);
+    Conversation saveConversation(Long senderId, Long recipientId);
 
-    Conversation getConversation(String senderId, String recipientId);
+    Conversation getConversation(Long senderId, Long recipientId);
 
     Conversation getConversationById(Long id);
 }

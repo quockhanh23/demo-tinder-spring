@@ -10,19 +10,28 @@ import com.example.tinder.models.HistoryLogin;
 import com.example.tinder.models.Role;
 import com.example.tinder.models.Setting;
 import com.example.tinder.models.User;
+import com.example.tinder.repositories.BlockRepository;
 import com.example.tinder.repositories.HistoryLoginRepository;
+import com.example.tinder.repositories.ReportRepository;
 import com.example.tinder.repositories.RoleRepository;
 import com.example.tinder.repositories.SettingRepository;
 import com.example.tinder.repositories.UserRepository;
+import com.example.tinder.security.WebSocketSessionRegistry;
 import com.example.tinder.services.UserService;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.Objects;
@@ -31,10 +40,18 @@ import java.util.Objects;
 @RequiredArgsConstructor
 public class UserServiceImpl implements UserService {
 
+    // Tuổi tối thiểu được hiện ở trang Khám phá
+    private static final int MIN_AGE = MessageConstants.MIN_AGE;
+    private static final int MAX_AGE = 120;
+
     private final UserRepository userRepository;
     private final HistoryLoginRepository historyLoginRepository;
     private final SettingRepository settingRepository;
     private final RoleRepository roleRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final WebSocketSessionRegistry webSocketSessionRegistry;
+    private final BlockRepository blockRepository;
+    private final ReportRepository reportRepository;
 
     @Override
     public void createUser(User user) {
@@ -44,19 +61,38 @@ public class UserServiceImpl implements UserService {
         if (!user.getPassword().equals(user.getConfirmPassword())) {
             throw new InvalidException("Mật khẩu xác nhận không khớp");
         }
+        if (user.getUsername().length() > 60) {
+            throw new InvalidException("Tên đăng nhập tối đa 60 ký tự");
+        }
+        if (user.getBio() != null && user.getBio().length() > 500) {
+            throw new InvalidException("Giới thiệu tối đa 500 ký tự");
+        }
         if (userRepository.existsByUsername(user.getUsername())) {
             throw new InvalidException("Tên đăng nhập đã tồn tại");
         }
-        if (user.getDateOfBird() != null && user.getDateOfBird().after(new Date())) {
-            throw new InvalidException("Ngày sinh không hợp lệ");
+        if (user.getDateOfBird() == null) {
+            throw new InvalidException("Vui lòng nhập ngày sinh");
         }
+        checkDateOfBirth(user.getDateOfBird());
         user.setId(null);
+        user.setPassword(passwordEncoder.encode(user.getPassword()));
         user.setStatus(UserStatus.ACTIVE);
         user.setCreatedAt(new Date());
         Role roleUser = roleRepository.findByName(MessageConstants.ROLE_USER);
         user.setRoles(new HashSet<>());
         if (roleUser != null) user.getRoles().add(roleUser);
-        userRepository.save(user);
+        try {
+            userRepository.saveAndFlush(user);
+        } catch (DataIntegrityViolationException e) {
+            // 2 người đăng ký cùng tên cùng lúc: cả 2 qua được existsByUsername, DB chặn người sau.
+            // Chỉ báo trùng tên khi đúng là vi phạm unique username; lỗi khác (vd: chuỗi quá dài)
+            // để ControllerExceptionHandler trả "Dữ liệu không hợp lệ"
+            String cause = String.valueOf(e.getMostSpecificCause().getMessage());
+            if (cause.contains("uk_user_username")) {
+                throw new InvalidException("Tên đăng nhập đã tồn tại");
+            }
+            throw e;
+        }
     }
 
     @Override
@@ -69,14 +105,14 @@ public class UserServiceImpl implements UserService {
     @Override
     public UserInfo changePassword(ChangePassword request) {
         User user = findById(request.getIdUser());
-        if (!Objects.equals(user.getPassword(), request.getOldPassword())) {
+        if (request.getOldPassword() == null || !passwordEncoder.matches(request.getOldPassword(), user.getPassword())) {
             throw new InvalidException("Mật khẩu cũ không đúng");
         }
         if (StringUtils.isBlank(request.getNewPassword())
                 || !request.getNewPassword().equals(request.getConfirmPassword())) {
             throw new InvalidException("Mật khẩu mới không hợp lệ hoặc xác nhận không khớp");
         }
-        user.setPassword(request.getNewPassword());
+        user.setPassword(passwordEncoder.encode(request.getNewPassword()));
         user.setUpdatedAt(new Date());
         return UserInfo.from(userRepository.save(user));
     }
@@ -90,7 +126,7 @@ public class UserServiceImpl implements UserService {
         if (user.getAvatar() != null) userUpdate.setAvatar(user.getAvatar());
         if (user.getCoverImage() != null) userUpdate.setCoverImage(user.getCoverImage());
         if (user.getDateOfBird() != null) {
-            if (user.getDateOfBird().after(new Date())) throw new InvalidException("Ngày sinh không hợp lệ");
+            checkDateOfBirth(user.getDateOfBird());
             userUpdate.setDateOfBird(user.getDateOfBird());
         }
         if (user.getProvinceId() != null) userUpdate.setProvinceId(user.getProvinceId());
@@ -110,8 +146,9 @@ public class UserServiceImpl implements UserService {
 
     @Override
     public UserInfo login(String username, String password) {
-        User user = userRepository.findByUsernameAndPassword(username, password);
-        if (user == null) {
+        // So sánh bằng BCrypt trong Java (phân biệt hoa thường), không so trong SQL
+        User user = username == null ? null : userRepository.findByUsername(username);
+        if (user == null || password == null || !passwordEncoder.matches(password, user.getPassword())) {
             throw new InvalidException("Sai tên đăng nhập hoặc mật khẩu");
         }
         if (user.getStatus() == UserStatus.BANED || user.getStatus() == UserStatus.DELETED) {
@@ -124,16 +161,44 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
+    @Transactional
     public void actionsUser(Long idUser, UserStatus action) {
         User user = findById(idUser);
         user.setStatus(action);
         user.setUpdatedAt(new Date());
         userRepository.save(user);
+        if (action == UserStatus.BANED || action == UserStatus.DELETED) {
+            // Khoá / xoá (từ trang quản lý user hay từ xử lý báo cáo đều vậy):
+            // đóng mọi báo cáo đang chờ về người này, admin không phải xử lý từng cái
+            reportRepository.updateStatusByReportedUser(idUser,
+                    MessageConstants.REPORT_PENDING, MessageConstants.REPORT_RESOLVED, new Date());
+            // Ngắt kết nối realtime SAU khi lưu xong: ngắt trước thì client kết nối lại kịp lúc
+            // trạng thái chưa lưu vẫn là ACTIVE -> lọt vào
+            runAfterCommit(() -> webSocketSessionRegistry.closeUserSessions(idUser));
+        }
+    }
+
+    private static void runAfterCommit(Runnable task) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            task.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                task.run();
+            }
+        });
     }
 
     @Override
     public Page<UserInfo> getAllUserPage(Pageable pageable, String searchText) {
-        return userRepository.getAllUserPage(pageable, StringUtils.defaultString(searchText));
+        return userRepository.getAllUserPage(pageable, escapeLike(StringUtils.defaultString(searchText)));
+    }
+
+    /** Escape ký tự đại diện của LIKE ('%', '_') và chính ký tự escape '!'. */
+    private static String escapeLike(String text) {
+        return text.replace("!", "!!").replace("%", "!%").replace("_", "!_");
     }
 
     @Override
@@ -147,10 +212,10 @@ public class UserServiceImpl implements UserService {
             // tuổi <= endAge  <=>  sinh từ ngày (today - (endAge + 1) năm + 1 ngày)
             minDob = toDate(today.minusYears(setting.getEndAge() + 1L).plusDays(1));
         }
-        if (setting != null && setting.getStartAge() > 0) {
-            // tuổi >= startAge <=>  sinh trước ngày (today - startAge năm + 1 ngày)
-            maxDob = toDate(today.minusYears(setting.getStartAge()).plusDays(1));
-        }
+        // Luôn chỉ gợi ý người từ 18 tuổi (kể cả khi chưa lưu setting hoặc để tuổi nhỏ hơn)
+        int startAge = Math.max(MIN_AGE, setting != null ? setting.getStartAge() : 0);
+        // tuổi >= startAge <=>  sinh trước ngày (today - startAge năm + 1 ngày)
+        maxDob = toDate(today.minusYears(startAge).plusDays(1));
         // Các tiêu chí còn lại: để trống = không lọc
         String gender = null, education = null, smoke = null, drink = null, provinceId = null;
         if (setting != null) {
@@ -187,6 +252,30 @@ public class UserServiceImpl implements UserService {
         User user = findById(idUser);
         return user.getRoles() != null && user.getRoles().stream()
                 .anyMatch(role -> MessageConstants.ROLE_ADMIN.equals(role.getName()));
+    }
+
+    @Override
+    public void checkCanView(Long viewerId, Long targetId) {
+        if (Objects.equals(viewerId, targetId) || isAdmin(viewerId)) return; // chính mình / admin xem được hết
+        User target = findById(targetId);
+        boolean unavailable = target.getStatus() == UserStatus.BANED || target.getStatus() == UserStatus.DELETED;
+        // Báo chung "không tìm thấy" để không lộ việc mình bị người kia block
+        if (unavailable || blockRepository.existsBlockBetween(viewerId, targetId, BlockStatus.BLOCKED)) {
+            throw new InvalidException(MessageConstants.NOT_FOUND);
+        }
+    }
+
+    /** Ngày sinh phải đủ MIN_AGE tuổi tính đến hôm nay (và không vô lý, quá MAX_AGE tuổi). */
+    private static void checkDateOfBirth(Date dateOfBirth) {
+        // Jackson đọc "yyyy-MM-dd" thành 00:00 UTC -> lấy ngày theo UTC để không lệch 1 ngày
+        LocalDate dob = dateOfBirth.toInstant().atZone(ZoneOffset.UTC).toLocalDate();
+        LocalDate today = LocalDate.now();
+        if (dob.isAfter(today) || dob.isBefore(today.minusYears(MAX_AGE))) {
+            throw new InvalidException("Ngày sinh không hợp lệ");
+        }
+        if (dob.isAfter(today.minusYears(MIN_AGE))) {
+            throw new InvalidException("Bạn phải đủ " + MIN_AGE + " tuổi");
+        }
     }
 
     private static Date toDate(LocalDate date) {

@@ -9,5 +9,5 @@ import java.util.Optional;
 @Repository
 public interface ConversationRepository extends JpaRepository<Conversation, Long> {
 
-    Optional<Conversation> findFirstBySenderIdAndRecipientId(String senderId, String recipientId);
+    Optional<Conversation> findFirstBySenderIdAndRecipientId(Long senderId, Long recipientId);
 }

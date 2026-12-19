@@ -8,7 +8,7 @@ public interface ImageService {
 
     Image createImage(Image image);
 
-    void deleteImage(Long idImage);
+    void deleteImage(Long idImage, Long idUser);
 
     Page<Image> getAllImagePage(Pageable pageable, Long idUser);
 }

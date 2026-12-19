@@ -1,22 +1,29 @@
 package com.example.tinder.controllers;
 
+import com.example.tinder.common.Paging;
+
 import com.example.tinder.common.BlockStatus;
+import com.example.tinder.common.UserStatus;
 import com.example.tinder.constant.MessageConstants;
 import com.example.tinder.exception.InvalidException;
 import com.example.tinder.models.ChatMessage;
 import com.example.tinder.models.Conversation;
+import com.example.tinder.models.User;
 import com.example.tinder.repositories.BlockRepository;
+import com.example.tinder.repositories.MatchesRepository;
 import com.example.tinder.repositories.UserRepository;
+import com.example.tinder.security.CurrentUser;
+import com.example.tinder.security.WebSocketAuthInterceptor;
 import com.example.tinder.services.ChatMessageService;
 import com.example.tinder.services.ConversationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.messaging.handler.annotation.MessageExceptionHandler;
 import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.handler.annotation.Payload;
+import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.web.bind.annotation.*;
 
@@ -25,7 +32,6 @@ import java.util.Map;
 
 @Slf4j
 @RestController
-@CrossOrigin("*")
 @RequestMapping("/api/conversations")
 @RequiredArgsConstructor
 public class ConversationController {
@@ -35,18 +41,24 @@ public class ConversationController {
     private final SimpMessagingTemplate messagingTemplate;
     private final BlockRepository blockRepository;
     private final UserRepository userRepository;
+    private final MatchesRepository matchesRepository;
 
+    /** Cuộc trò chuyện giữa người đang đăng nhập và recipientId. */
     @GetMapping("/getConversation")
-    public Conversation getConversation(@RequestParam String senderId, @RequestParam String recipientId) {
-        return conversationService.getConversation(senderId, recipientId);
+    public Conversation getConversation(@RequestParam Long recipientId) {
+        return conversationService.getConversation(CurrentUser.id(), recipientId);
     }
 
     @PostMapping("/addConversation")
-    public Conversation addConversation(@RequestParam Long senderId, @RequestParam Long recipientId) {
-        if (senderId.equals(recipientId) || !userRepository.existsById(senderId) || !userRepository.existsById(recipientId)) {
+    public Conversation addConversation(@RequestParam Long recipientId) {
+        Long me = CurrentUser.id();
+        if (me.equals(recipientId) || !userRepository.existsById(recipientId)) {
             throw new InvalidException("User không hợp lệ");
         }
-        return conversationService.saveConversation(String.valueOf(senderId), String.valueOf(recipientId));
+        if (!matchesRepository.existsMatch(me, recipientId)) {
+            throw new InvalidException("Hai bạn chưa match nên chưa thể nhắn tin");
+        }
+        return conversationService.saveConversation(me, recipientId);
     }
 
     /**
@@ -54,9 +66,11 @@ public class ConversationController {
      * Tin nhắn được lưu rồi đẩy tới cả 2 người qua kênh "/user/{idUser}/queue/messages".
      */
     @MessageMapping("/chat")
-    public void processMessage(@Payload ChatMessage chatMessage) {
-        if (chatMessage.getIdConversation() == null || chatMessage.getSenderId() == null) {
-            throw new InvalidException("Thiếu idConversation hoặc senderId");
+    public void processMessage(@Payload ChatMessage chatMessage, SimpMessageHeaderAccessor headers) {
+        // Người gửi lấy từ phiên WebSocket đã xác thực, không tin senderId client gửi lên
+        chatMessage.setSenderId(WebSocketAuthInterceptor.userId(headers));
+        if (chatMessage.getIdConversation() == null) {
+            throw new InvalidException("Thiếu idConversation");
         }
         if (StringUtils.isBlank(chatMessage.getContent()) || chatMessage.getContent().length() > 500) {
             throw new InvalidException("Nội dung tin nhắn trống hoặc quá 500 ký tự");
@@ -68,9 +82,20 @@ public class ConversationController {
         if (MessageConstants.CONVERSATION_UNMATCHED.equals(conversation.getStatus())) {
             throw new InvalidException("Hai bạn đã bỏ match");
         }
+        // Phải đang match mới nhắn được
+        if (!matchesRepository.existsMatch(conversation.getSenderId(), conversation.getRecipientId())) {
+            throw new InvalidException("Hai bạn chưa match nên chưa thể nhắn tin");
+        }
+        // Người nhận bị khoá / xoá / tạm ẩn thì không nhắn được
+        Long recipient = chatMessage.getSenderId().equals(conversation.getSenderId())
+                ? conversation.getRecipientId() : conversation.getSenderId();
+        UserStatus recipientStatus = userRepository.findById(recipient).map(User::getStatus).orElse(null);
+        if (recipientStatus != null && recipientStatus != UserStatus.ACTIVE) {
+            throw new InvalidException("Người dùng này hiện không hoạt động");
+        }
         // Đã block nhau thì không nhắn được
-        if (blockRepository.existsBlockBetween(Long.valueOf(conversation.getSenderId()),
-                Long.valueOf(conversation.getRecipientId()), BlockStatus.BLOCKED)) {
+        if (blockRepository.existsBlockBetween(conversation.getSenderId(),
+                conversation.getRecipientId(), BlockStatus.BLOCKED)) {
             throw new InvalidException("Không thể nhắn tin vì đã bị block");
         }
 
@@ -83,15 +108,29 @@ public class ConversationController {
         messagingTemplate.convertAndSend("/user/" + conversation.getSenderId() + "/queue/messages", saved);
     }
 
-    // Lỗi khi xử lý tin nhắn WebSocket: chỉ ghi log (app chưa có kênh báo lỗi riêng cho từng user)
+    /**
+     * Gửi tin nhắn thất bại (bị block, đã bỏ match, quá dài...): báo cho người gửi
+     * qua kênh riêng "/user/{idUser}/queue/errors" để FE hiện lỗi thay vì im lặng.
+     */
     @MessageExceptionHandler
-    public void handleMessageError(Exception e) {
+    public void handleMessageError(Exception e, SimpMessageHeaderAccessor headers) {
         log.warn("Gửi tin nhắn thất bại: {}", e.getMessage());
+        Long idUser;
+        try {
+            idUser = WebSocketAuthInterceptor.userId(headers);
+        } catch (RuntimeException ignored) {
+            return; // không biết người gửi là ai thì không có chỗ để báo
+        }
+        // Lỗi nghiệp vụ thì báo đúng lý do, lỗi khác không để lộ chi tiết nội bộ
+        String message = e instanceof InvalidException ? e.getMessage() : "Gửi tin nhắn thất bại, vui lòng thử lại";
+        messagingTemplate.convertAndSend("/user/" + idUser + "/queue/errors", Map.of("message", message));
     }
 
-    /** Số tin chưa đọc của idUser trong 1 cuộc trò chuyện. */
+    /** Số tin chưa đọc của người đang đăng nhập trong 1 cuộc trò chuyện. */
     @GetMapping("/countUnread")
-    public Map<String, Long> countUnread(@RequestParam Long idConversation, @RequestParam Long idUser) {
+    public Map<String, Long> countUnread(@RequestParam Long idConversation) {
+        Long idUser = CurrentUser.id();
+        checkMember(conversationService.getConversationById(idConversation), idUser);
         return Map.of("unread", chatMessageService.countUnread(idConversation, idUser));
     }
 
@@ -100,13 +139,14 @@ public class ConversationController {
      * Người kia nhận sự kiện qua "/user/{idNguoiKia}/queue/seen" để hiện "Đã xem".
      */
     @PutMapping("/markSeen")
-    public Map<String, Integer> markSeen(@RequestParam Long idConversation, @RequestParam Long idUser) {
+    public Map<String, Integer> markSeen(@RequestParam Long idConversation) {
+        Long idUser = CurrentUser.id();
         Conversation conversation = conversationService.getConversationById(idConversation);
         checkMember(conversation, idUser);
         int updated = chatMessageService.markSeen(idConversation, idUser);
         if (updated > 0) {
             // Báo cho người còn lại trong cuộc trò chuyện
-            String other = String.valueOf(idUser).equals(conversation.getSenderId())
+            Long other = idUser.equals(conversation.getSenderId())
                     ? conversation.getRecipientId() : conversation.getSenderId();
             messagingTemplate.convertAndSend("/user/" + other + "/queue/seen",
                     Map.of("idConversation", idConversation, "seenBy", idUser));
@@ -120,13 +160,14 @@ public class ConversationController {
                                                    @RequestParam(defaultValue = "") String searchText,
                                                    @RequestParam(defaultValue = "0") int page,
                                                    @RequestParam(defaultValue = "10") int size) {
-        return chatMessageService.getAllChatMessagePage(PageRequest.of(page, size), searchText, idConversation);
+        // Chỉ 2 người trong cuộc trò chuyện mới xem được lịch sử chat
+        checkMember(conversationService.getConversationById(idConversation), CurrentUser.id());
+        return chatMessageService.getAllChatMessagePage(Paging.of(page, size), searchText, idConversation);
     }
 
     // idUser phải là 1 trong 2 người của cuộc trò chuyện
     private void checkMember(Conversation conversation, Long idUser) {
-        String me = String.valueOf(idUser);
-        if (!me.equals(conversation.getSenderId()) && !me.equals(conversation.getRecipientId())) {
+        if (!idUser.equals(conversation.getSenderId()) && !idUser.equals(conversation.getRecipientId())) {
             throw new InvalidException("Bạn không thuộc cuộc trò chuyện này");
         }
     }

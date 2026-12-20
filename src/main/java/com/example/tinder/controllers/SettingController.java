@@ -5,8 +5,10 @@ import com.example.tinder.security.CurrentUser;
 import com.example.tinder.exception.InvalidException;
 import com.example.tinder.models.Setting;
 import com.example.tinder.repositories.SettingRepository;
+import com.example.tinder.repositories.UserRepository;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Date;
@@ -20,6 +22,7 @@ public class SettingController {
     private static final int MIN_AGE = MessageConstants.MIN_AGE;
 
     private final SettingRepository settingRepository;
+    private final UserRepository userRepository;
 
     @GetMapping("/getSetting")
     public Setting getSetting() {
@@ -27,11 +30,13 @@ public class SettingController {
     }
 
     @PostMapping("/addNewSetting")
+    @Transactional
     public Setting addNewSetting(@Valid @RequestBody Setting setting) {
         return saveSetting(setting);
     }
 
     @PutMapping("/updateSetting")
+    @Transactional
     public Setting updateSetting(@Valid @RequestBody Setting setting) {
         return saveSetting(setting);
     }
@@ -45,6 +50,9 @@ public class SettingController {
         if (request.getEndAge() > 0 && request.getStartAge() > request.getEndAge()) {
             throw new InvalidException("Khoảng tuổi không hợp lệ");
         }
+        // Khoá dòng user tới hết transaction: lưu 2 lần cùng lúc thì request sau chờ,
+        // thấy setting request trước vừa tạo -> cập nhật chứ không tạo setting thứ 2
+        userRepository.lockPair(request.getIdUser(), request.getIdUser());
         Setting old = settingRepository.findFirstByIdUser(request.getIdUser());
         if (old != null) {
             request.setId(old.getId());

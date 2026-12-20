@@ -9,6 +9,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
@@ -136,6 +137,11 @@ public class SchemaMigration implements CommandLineRunner {
         for (Map<String, Object> row : rows) {
             String password = (String) row.get("password");
             if (isBcrypt(password)) continue;
+            // BCrypt không băm được quá 72 byte (ném lỗi -> app không khởi động được): bỏ qua và cảnh báo
+            if (password.getBytes(StandardCharsets.UTF_8).length > 72) {
+                log.warn("Mật khẩu của user id={} dài quá 72 byte, không băm được: cần đặt lại mật khẩu", row.get("id"));
+                continue;
+            }
             jdbc.update("UPDATE `user` SET password = ? WHERE id = ?", passwordEncoder.encode(password), row.get("id"));
             count++;
         }

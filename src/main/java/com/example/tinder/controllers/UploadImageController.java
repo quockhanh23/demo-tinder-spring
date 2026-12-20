@@ -4,6 +4,7 @@ import com.example.tinder.common.ImageSignature;
 import com.example.tinder.dto.imgbb.ImgbbResponse;
 import com.example.tinder.exception.InvalidException;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpEntity;
@@ -12,11 +13,13 @@ import org.springframework.http.MediaType;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 
+@Slf4j
 @RestController
 @RequestMapping("/api/images")
 @RequiredArgsConstructor
@@ -53,7 +56,14 @@ public class UploadImageController {
             throw new InvalidException("Server chưa cấu hình imgbb.api-key (xem secrets.properties.example)");
         }
         String url = "https://api.imgbb.com/1/upload?expiration=31536000&key=" + apiKey;
-        ImgbbResponse response = restTemplate.postForObject(url, new HttpEntity<>(body, headers), ImgbbResponse.class);
+        ImgbbResponse response;
+        try {
+            response = restTemplate.postForObject(url, new HttpEntity<>(body, headers), ImgbbResponse.class);
+        } catch (RestClientException e) {
+            // imgbb trả lỗi 4xx/5xx, quá thời gian chờ hoặc không kết nối được
+            log.warn("Upload ảnh lên imgbb thất bại: {}", e.getMessage());
+            throw new InvalidException("Upload ảnh thất bại, vui lòng thử lại");
+        }
         if (response == null || !response.isSuccess() || response.getData() == null) {
             throw new InvalidException("Upload ảnh thất bại");
         }

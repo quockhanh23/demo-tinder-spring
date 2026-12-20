@@ -29,6 +29,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -43,6 +44,8 @@ public class UserServiceImpl implements UserService {
     // Tuổi tối thiểu được hiện ở trang Khám phá
     private static final int MIN_AGE = MessageConstants.MIN_AGE;
     private static final int MAX_AGE = 120;
+    // Giới hạn của BCrypt
+    private static final int MAX_PASSWORD_BYTES = 72;
 
     private final UserRepository userRepository;
     private final HistoryLoginRepository historyLoginRepository;
@@ -61,6 +64,7 @@ public class UserServiceImpl implements UserService {
         if (!user.getPassword().equals(user.getConfirmPassword())) {
             throw new InvalidException("Mật khẩu xác nhận không khớp");
         }
+        checkPasswordLength(user.getPassword());
         if (user.getUsername().length() > 60) {
             throw new InvalidException("Tên đăng nhập tối đa 60 ký tự");
         }
@@ -105,13 +109,15 @@ public class UserServiceImpl implements UserService {
     @Override
     public UserInfo changePassword(ChangePassword request) {
         User user = findById(request.getIdUser());
-        if (request.getOldPassword() == null || !passwordEncoder.matches(request.getOldPassword(), user.getPassword())) {
+        if (request.getOldPassword() == null || isPasswordTooLong(request.getOldPassword())
+                || !passwordEncoder.matches(request.getOldPassword(), user.getPassword())) {
             throw new InvalidException("Mật khẩu cũ không đúng");
         }
         if (StringUtils.isBlank(request.getNewPassword())
                 || !request.getNewPassword().equals(request.getConfirmPassword())) {
             throw new InvalidException("Mật khẩu mới không hợp lệ hoặc xác nhận không khớp");
         }
+        checkPasswordLength(request.getNewPassword());
         user.setPassword(passwordEncoder.encode(request.getNewPassword()));
         user.setUpdatedAt(new Date());
         return UserInfo.from(userRepository.save(user));
@@ -148,7 +154,9 @@ public class UserServiceImpl implements UserService {
     public UserInfo login(String username, String password) {
         // So sánh bằng BCrypt trong Java (phân biệt hoa thường), không so trong SQL
         User user = username == null ? null : userRepository.findByUsername(username);
-        if (user == null || password == null || !passwordEncoder.matches(password, user.getPassword())) {
+        // Mật khẩu quá giới hạn BCrypt thì không thể là mật khẩu đúng (lúc đăng ký đã chặn)
+        if (user == null || password == null || isPasswordTooLong(password)
+                || !passwordEncoder.matches(password, user.getPassword())) {
             throw new InvalidException("Sai tên đăng nhập hoặc mật khẩu");
         }
         if (user.getStatus() == UserStatus.BANED || user.getStatus() == UserStatus.DELETED) {
@@ -263,6 +271,21 @@ public class UserServiceImpl implements UserService {
         if (unavailable || blockRepository.existsBlockBetween(viewerId, targetId, BlockStatus.BLOCKED)) {
             throw new InvalidException(MessageConstants.NOT_FOUND);
         }
+    }
+
+    /**
+     * BCrypt chỉ dùng được tối đa 72 byte (UTF-8); dài hơn thì Spring Security ném lỗi tiếng Anh
+     * "password cannot be more than 72 bytes". Tiếng Việt có dấu tốn 2-3 byte/ký tự nên báo rõ cho người dùng.
+     */
+    private static void checkPasswordLength(String password) {
+        if (isPasswordTooLong(password)) {
+            throw new InvalidException("Mật khẩu quá dài (tối đa " + MAX_PASSWORD_BYTES
+                    + " byte, chữ có dấu tính 2-3 byte mỗi ký tự)");
+        }
+    }
+
+    private static boolean isPasswordTooLong(String password) {
+        return password.getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES;
     }
 
     /** Ngày sinh phải đủ MIN_AGE tuổi tính đến hôm nay (và không vô lý, quá MAX_AGE tuổi). */

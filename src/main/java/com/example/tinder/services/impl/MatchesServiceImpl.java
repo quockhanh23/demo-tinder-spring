@@ -182,11 +182,19 @@ public class MatchesServiceImpl implements MatchesService {
         }
     }
 
-    /** Người nhận phải còn hoạt động (không like / thả tim cho tài khoản bị khoá, đã xoá, tạm ẩn). */
+    /**
+     * Người nhận phải còn hoạt động (không like / thả tim cho tài khoản bị khoá, đã xoá, tạm ẩn)
+     * và không phải admin (admin không hiện ở trang Khám phá, gọi API trực tiếp cũng không được).
+     */
     private void checkActive(Long idUser) {
-        UserStatus status = userRepository.findById(idUser).map(User::getStatus).orElse(null);
-        if (status != null && status != UserStatus.ACTIVE) {
+        User user = userRepository.findById(idUser).orElse(null);
+        if (user == null) return; // checkValid đã báo "User không tồn tại"
+        if (user.getStatus() != null && user.getStatus() != UserStatus.ACTIVE) {
             throw new InvalidException("Người dùng này hiện không hoạt động");
+        }
+        if (user.getRoles() != null && user.getRoles().stream()
+                .anyMatch(role -> MessageConstants.ROLE_ADMIN.equals(role.getName()))) {
+            throw new InvalidException("Không thể thao tác với tài khoản này");
         }
     }
 

@@ -61,6 +61,8 @@ public class UserServiceImpl implements UserService {
         if (StringUtils.isAnyBlank(user.getUsername(), user.getPassword())) {
             throw new InvalidException("Tên đăng nhập và mật khẩu không được để trống");
         }
+        // Bỏ dấu cách ở 2 đầu: "minhanh" và "minhanh " nhìn giống hệt nhau, không được là 2 tài khoản
+        user.setUsername(user.getUsername().strip());
         if (!user.getPassword().equals(user.getConfirmPassword())) {
             throw new InvalidException("Mật khẩu xác nhận không khớp");
         }
@@ -154,6 +156,8 @@ public class UserServiceImpl implements UserService {
     public UserInfo login(String username, String password) {
         // So sánh bằng BCrypt trong Java (phân biệt hoa thường), không so trong SQL
         User user = username == null ? null : userRepository.findByUsername(username);
+        // Gõ thừa dấu cách ở 2 đầu vẫn đăng nhập được (tìm đúng tên trước vì tài khoản cũ có thể có dấu cách)
+        if (user == null && username != null) user = userRepository.findByUsername(username.strip());
         // Mật khẩu quá giới hạn BCrypt thì không thể là mật khẩu đúng (lúc đăng ký đã chặn)
         if (user == null || password == null || isPasswordTooLong(password)
                 || !passwordEncoder.matches(password, user.getPassword())) {

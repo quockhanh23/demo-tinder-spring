@@ -161,7 +161,9 @@ public class MatchesServiceImpl implements MatchesService {
     }
 
     @Override
+    @Transactional
     public void dropHeart(Long idUserAction, Long idUserAffected) {
+        lockPair(idUserAction, idUserAffected); // bấm 2 lần cùng lúc chỉ lưu và báo 1 lần
         checkValid(idUserAction, idUserAffected);
         checkSelfActive(idUserAction);
         checkActive(idUserAffected);
@@ -171,14 +173,20 @@ public class MatchesServiceImpl implements MatchesService {
             heart.setIdUserDropHeart(idUserAction);
             heart.setIdUserReceive(idUserAffected);
             dropHeartRepository.save(heart);
-            // Báo realtime cho người được thả tim qua kênh "/user/{idUser}/queue/hearts"
-            try {
-                UserInfo sender = UserInfo.from(userRepository.findById(idUserAction).orElseThrow());
-                messagingTemplate.convertAndSend("/user/" + idUserAffected + "/queue/hearts",
-                        Map.of("fromUser", sender));
-            } catch (RuntimeException e) {
-                log.warn("Gửi thông báo thả tim {} -> {} thất bại: {}", idUserAction, idUserAffected, e.getMessage());
-            }
+            // Báo realtime cho người được thả tim qua kênh "/user/{idUser}/queue/hearts",
+            // sau khi đã commit để FE tải lại danh sách là thấy ngay
+            UserInfo sender = UserInfo.from(userRepository.findById(idUserAction).orElseThrow());
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    try {
+                        messagingTemplate.convertAndSend("/user/" + idUserAffected + "/queue/hearts",
+                                Map.of("fromUser", sender));
+                    } catch (RuntimeException e) {
+                        log.warn("Gửi thông báo thả tim {} -> {} thất bại: {}", idUserAction, idUserAffected, e.getMessage());
+                    }
+                }
+            });
         }
     }
 

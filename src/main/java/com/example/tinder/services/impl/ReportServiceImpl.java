@@ -28,10 +28,13 @@ public class ReportServiceImpl implements ReportService {
     private final UserService userService;
 
     @Override
+    @Transactional
     public void createReport(Report report) {
         if (Objects.equals(report.getIdUserReport(), report.getIdUserReported())) {
             throw new InvalidException("Không thể tự báo cáo chính mình");
         }
+        // Khoá cặp user trước mọi câu đọc khác: gửi trùng cùng lúc thì request sau thấy báo cáo vừa tạo
+        userRepository.lockPair(report.getIdUserReport(), report.getIdUserReported());
         if (!userRepository.existsById(report.getIdUserReport()) || !userRepository.existsById(report.getIdUserReported())) {
             throw new InvalidException("User không tồn tại");
         }

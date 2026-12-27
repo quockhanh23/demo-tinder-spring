@@ -5,6 +5,7 @@ public class MessageConstants {
     public static final int MIN_AGE = 18;
 
     public static final String NOT_FOUND = "Không tìm thấy";
+    public static final String SELF_INACTIVE = "Tài khoản của bạn đang tạm ẩn nên không thực hiện được thao tác này";
 
     public static final String ROLE_ADMIN = "ADMIN";
     public static final String ROLE_USER = "USER";

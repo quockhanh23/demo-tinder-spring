@@ -5,6 +5,10 @@ import com.example.tinder.common.Paging;
 import com.example.tinder.security.CurrentUser;
 
 import com.example.tinder.common.UserStatus;
+import com.example.tinder.constant.MessageConstants;
+import com.example.tinder.repositories.MatchesRepository;
+import com.example.tinder.repositories.ReportRepository;
+import com.example.tinder.repositories.UserRepository;
 import com.example.tinder.dto.ReportInfo;
 import com.example.tinder.dto.UserInfo;
 import com.example.tinder.exception.InvalidException;
@@ -15,6 +19,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Map;
+
 @RestController
 @RequestMapping("/api/admins")
 @RequiredArgsConstructor
@@ -22,6 +28,21 @@ public class AdminController {
 
     private final UserService userService;
     private final ReportService reportService;
+    private final UserRepository userRepository;
+    private final MatchesRepository matchesRepository;
+    private final ReportRepository reportRepository;
+
+    /** Số liệu tổng quan cho trang admin. */
+    @GetMapping("/statistics")
+    public Map<String, Long> statistics() {
+        userService.checkAdmin(CurrentUser.id());
+        return Map.of(
+                "totalUsers", userRepository.count(),
+                "activeUsers", userRepository.countByStatus(UserStatus.ACTIVE),
+                "bannedUsers", userRepository.countByStatus(UserStatus.BANED),
+                "totalMatches", matchesRepository.count(),
+                "pendingReports", reportRepository.countByStatus(MessageConstants.REPORT_PENDING));
+    }
 
     @GetMapping("/getAllUser")
     public Page<UserInfo> getAllUserPage(

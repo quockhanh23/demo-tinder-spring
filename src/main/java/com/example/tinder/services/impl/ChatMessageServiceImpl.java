@@ -1,5 +1,7 @@
 package com.example.tinder.services.impl;
 
+import com.example.tinder.common.BlockStatus;
+import com.example.tinder.common.UserStatus;
 import com.example.tinder.models.ChatMessage;
 import com.example.tinder.repositories.ChatMessageRepository;
 import com.example.tinder.services.ChatMessageService;
@@ -29,6 +31,11 @@ public class ChatMessageServiceImpl implements ChatMessageService {
             return chatMessageRepository.findByIdConversationOrderByIdDesc(idConversation, pageable);
         }
         return chatMessageRepository.findByIdConversationAndContentContainingOrderByIdDesc(idConversation, searchText, pageable);
+    }
+
+    @Override
+    public long countAllUnread(Long idUser) {
+        return chatMessageRepository.countAllUnread(idUser, UserStatus.ACTIVE, BlockStatus.BLOCKED);
     }
 
     @Override

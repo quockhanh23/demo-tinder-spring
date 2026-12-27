@@ -37,6 +37,8 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
+        // Xử lý lần lượt các tin của cùng 1 kết nối: gửi nhanh liên tiếp không bị đảo thứ tự
+        registry.setPreserveReceiveOrder(true);
         registry.addEndpoint("/ws")
                 .setAllowedOrigins(allowedOrigins)
                 .withSockJS();
@@ -46,6 +48,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     public void configureMessageBroker(MessageBrokerRegistry registry) {
         // Client subscribe "/user/{idUser}/queue/messages" -> simple broker xử lý trực tiếp.
         registry.enableSimpleBroker("/user");
+        registry.setPreservePublishOrder(true); // đẩy tin tới client đúng thứ tự
         registry.setApplicationDestinationPrefixes("/app");
         // App không có đăng nhập (Principal) nên không dùng cơ chế user-destination của Spring.
         // Đổi prefix của nó sang "/private" để không chặn kênh "/user/..." ở trên.

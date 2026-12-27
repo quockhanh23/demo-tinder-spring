@@ -47,6 +47,14 @@ public class WebSocketSessionRegistry implements WebSocketHandlerDecoratorFactor
         };
     }
 
+    /** User đang online = còn ít nhất 1 kết nối WebSocket đã CONNECT xong. */
+    public boolean isOnline(Long idUser) {
+        for (WebSocketSession session : sessions) {
+            if (idUser.equals(session.getAttributes().get(WebSocketAuthInterceptor.SESSION_USER))) return true;
+        }
+        return false;
+    }
+
     /** Ngắt mọi kết nối của idUser (id được gắn vào phiên ở frame CONNECT). */
     public void closeUserSessions(Long idUser) {
         closeUserSessionsExcept(idUser, null);
@@ -60,6 +68,13 @@ public class WebSocketSessionRegistry implements WebSocketHandlerDecoratorFactor
             if (idUser.equals(session.getAttributes().get(WebSocketAuthInterceptor.SESSION_USER))) {
                 close(session, "Tài khoản đã bị khoá hoặc đã đăng xuất ở nơi khác");
             }
+        }
+    }
+
+    /** Ngắt 1 kết nối theo id (frame bị từ chối, xem WebSocketAuthInterceptor). */
+    public void closeSession(String sessionId, String reason) {
+        for (WebSocketSession session : sessions) {
+            if (session.getId().equals(sessionId)) close(session, reason);
         }
     }
 

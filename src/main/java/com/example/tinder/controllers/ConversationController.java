@@ -86,6 +86,11 @@ public class ConversationController {
         if (!matchesRepository.existsMatch(conversation.getSenderId(), conversation.getRecipientId())) {
             throw new InvalidException("Hai bạn chưa match nên chưa thể nhắn tin");
         }
+        // Người gửi đang tạm ẩn: người nhận không thấy cuộc trò chuyện này nên không cho gửi
+        UserStatus senderStatus = userRepository.findById(chatMessage.getSenderId()).map(User::getStatus).orElse(null);
+        if (senderStatus != null && senderStatus != UserStatus.ACTIVE) {
+            throw new InvalidException(MessageConstants.SELF_INACTIVE);
+        }
         // Người nhận bị khoá / xoá / tạm ẩn thì không nhắn được
         Long recipient = chatMessage.getSenderId().equals(conversation.getSenderId())
                 ? conversation.getRecipientId() : conversation.getSenderId();
@@ -124,6 +129,12 @@ public class ConversationController {
         // Lỗi nghiệp vụ thì báo đúng lý do, lỗi khác không để lộ chi tiết nội bộ
         String message = e instanceof InvalidException ? e.getMessage() : "Gửi tin nhắn thất bại, vui lòng thử lại";
         messagingTemplate.convertAndSend("/user/" + idUser + "/queue/errors", Map.of("message", message));
+    }
+
+    /** Tổng số tin chưa đọc của người đang đăng nhập (hiện trên menu). */
+    @GetMapping("/countAllUnread")
+    public Map<String, Long> countAllUnread() {
+        return Map.of("unread", chatMessageService.countAllUnread(CurrentUser.id()));
     }
 
     /** Số tin chưa đọc của người đang đăng nhập trong 1 cuộc trò chuyện. */

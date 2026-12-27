@@ -45,6 +45,13 @@ public class UserController {
         return UserInfo.from(userService.findById(idUser));
     }
 
+    /** Người kia có đang online không (đang mở kết nối WebSocket). */
+    @GetMapping("/isOnline")
+    public Map<String, Boolean> isOnline(@RequestParam Long idUser) {
+        userService.checkCanView(CurrentUser.id(), idUser);
+        return Map.of("online", webSocketSessionRegistry.isOnline(idUser));
+    }
+
     @PostMapping("/register")
     public ResponseEntity<Void> register(@RequestBody User user) {
         userService.createUser(user);

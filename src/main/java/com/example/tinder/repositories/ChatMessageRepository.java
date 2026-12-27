@@ -1,5 +1,7 @@
 package com.example.tinder.repositories;
 
+import com.example.tinder.common.BlockStatus;
+import com.example.tinder.common.UserStatus;
 import com.example.tinder.models.ChatMessage;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -22,6 +24,17 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
     @Query("SELECT COUNT(c) FROM ChatMessage c WHERE c.idConversation = :idConversation " +
             "AND c.senderId <> :idUser AND (c.status IS NULL OR c.status <> 'SEEN')")
     long countUnread(@Param("idConversation") Long idConversation, @Param("idUser") Long idUser);
+
+    /**
+     * Tổng số tin chưa đọc của idUser, chỉ tính các cuộc trò chuyện đang hiện ở trang chat
+     * (còn match, người kia còn hoạt động, không ai chặn ai) để số trên menu luôn xoá được bằng cách mở chat.
+     */
+    @Query("SELECT COUNT(c) FROM ChatMessage c, Conversation v, User u WHERE c.idConversation = v.id " +
+            "AND ((v.senderId = :idUser AND v.recipientId = u.id) OR (v.senderId = u.id AND v.recipientId = :idUser)) " +
+            "AND c.senderId = u.id AND (c.status IS NULL OR c.status <> 'SEEN') AND" +
+            UserRepository.MATCHED + UserRepository.IS_ACTIVE + UserRepository.NOT_BLOCKED)
+    long countAllUnread(@Param("idUser") Long idUser, @Param("active") UserStatus active,
+                        @Param("blocked") BlockStatus blocked);
 
     /** Đánh dấu đã xem tất cả tin người kia gửi cho idUser. Trả về số tin được cập nhật. */
     @Modifying

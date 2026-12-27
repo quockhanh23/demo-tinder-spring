@@ -55,7 +55,8 @@ public class UploadImageController {
         if (apiKey == null || apiKey.isBlank()) {
             throw new InvalidException("Server chưa cấu hình imgbb.api-key (xem secrets.properties.example)");
         }
-        String url = "https://api.imgbb.com/1/upload?expiration=31536000&key=" + apiKey;
+        // Không gửi "expiration": có tham số này thì imgbb tự xoá ảnh khi hết hạn
+        String url = "https://api.imgbb.com/1/upload?key=" + apiKey;
         ImgbbResponse response;
         try {
             response = restTemplate.postForObject(url, new HttpEntity<>(body, headers), ImgbbResponse.class);

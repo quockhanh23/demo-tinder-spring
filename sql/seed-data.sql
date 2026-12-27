@@ -11,6 +11,21 @@
 --
 --  Enum lưu dạng chữ: user.status = ACTIVE / INACTIVE / BANED / DELETED,
 --                     block.status = BLOCKED / UN_BLOCK
+--
+--  KỊCH BẢN TEST (mở 2 trình duyệt / 1 tab ẩn danh để test realtime giữa 2 người)
+--    Đăng nhập / khoá  : spammer (11) bị khoá -> không đăng nhập được
+--                        hongnhung (22) tạm ẩn -> đăng nhập được, không hiện ở Khám phá của ai
+--    Khám phá + lọc    : minhanh (2) lọc nữ 20-30 tuổi -> không thấy admin, người đã match (thuha),
+--                        người bị khoá / tạm ẩn, người ngoài khoảng tuổi
+--    Hoàn tác          : minhanh quẹt bỏ qua / thích ở Khám phá rồi bấm nút hoàn tác
+--    Match (toast)     : thuha (12) thích vanhung (7) -> match ngay (vanhung đã thích thuha)
+--                        hoặc minhanh vào Match > "Thả tim", thích thanhtam (17) -> match
+--    Chat / Đã xem     : minhanh <-> thuha (đã match, minhanh có 1 tin chưa đọc)
+--    Online            : minhanh và thuha cùng đăng nhập -> khung chat hiện "Đang hoạt động"
+--    Thả tim (toast)   : thuha đang online, minhanh vào hồ sơ thuha bấm thả tim
+--    Bỏ match          : giabao (10) - bichngoc (19) đã bỏ match -> không nhắn tin được nữa
+--    Chặn              : thuytrang (21) đã chặn spammer (11)
+--    Admin             : admin / admin123 -> thống kê, 2 báo cáo chờ xử lý (về vanhung, quynhanh)
 -- =====================================================================
 
 SET NAMES utf8mb4;
@@ -43,7 +58,7 @@ INSERT INTO role (id, name, created_at, updated_at) VALUES
 (2, 'USER',  '2026-01-01 08:00:00', NULL);
 
 -- ---------------------------------------------------------------------
--- USER  (1 admin + 10 nam + 10 nữ; user 11 bị khoá BANED)
+-- USER  (1 admin + 10 nam + 11 nữ; user 11 bị khoá BANED, user 22 tạm ẩn INACTIVE)
 -- ---------------------------------------------------------------------
 INSERT INTO `user` (id, username, password, full_name, date_of_bird, avatar, cover_image,
                     created_at, updated_at, status, gender, bio,
@@ -71,7 +86,8 @@ INSERT INTO `user` (id, username, password, full_name, date_of_bird, avatar, cov
 (18, 'hoaian',   '$2a$10$S.Tq3GEgeQencE1bRe7RXO4sYH5KkaVFyt9X1sbi1kVSNKK25e/tu', 'Bùi Hoài An',        '2002-01-11', 'https://i.pravatar.cc/400?img=24', 'https://picsum.photos/seed/cover18/1200/400', '2026-02-07 08:30:00', NULL, 'ACTIVE', 'FEMALE', 'Thích vẽ tranh màu nước.',                       '01', NULL, NULL, 'Hai Bà Trưng, Hà Nội',    'HIGH_SCHOOL',     'NO',        'SOMETIMES'),
 (19, 'bichngoc', '$2a$10$S.Tq3GEgeQencE1bRe7RXO4sYH5KkaVFyt9X1sbi1kVSNKK25e/tu', 'Hồ Bích Ngọc',       '1998-09-05', 'https://i.pravatar.cc/400?img=25', 'https://picsum.photos/seed/cover19/1200/400', '2026-02-08 17:15:00', NULL, 'ACTIVE', 'FEMALE', 'Tiếp viên hàng không, hay bay xa.',              '01', NULL, NULL, 'Ba Đình, Hà Nội',         'UNIVERSITY',  'NO',        'SOMETIMES'),
 (20, 'quynhanh', '$2a$10$S.Tq3GEgeQencE1bRe7RXO4sYH5KkaVFyt9X1sbi1kVSNKK25e/tu', 'Ngô Quỳnh Anh',      '1999-11-30', 'https://i.pravatar.cc/400?img=26', 'https://picsum.photos/seed/cover20/1200/400', '2026-02-09 21:00:00', NULL, 'ACTIVE', 'FEMALE', 'Content creator, thích ăn ngon.',                '79', NULL, NULL, 'Quận 3, TP. Hồ Chí Minh', 'COLLEGE', 'SOMETIMES', 'YES'),
-(21, 'thuytrang','$2a$10$S.Tq3GEgeQencE1bRe7RXO4sYH5KkaVFyt9X1sbi1kVSNKK25e/tu', 'Mai Thùy Trang',     '1997-05-19', 'https://i.pravatar.cc/400?img=32', 'https://picsum.photos/seed/cover21/1200/400', '2026-02-10 09:45:00', NULL, 'ACTIVE', 'FEMALE', 'Kiến trúc sư, mê không gian tối giản.',          '79', NULL, NULL, 'Quận 7, TP. Hồ Chí Minh', 'POSTGRADUATE',  'NO',        'NO');
+(21, 'thuytrang','$2a$10$S.Tq3GEgeQencE1bRe7RXO4sYH5KkaVFyt9X1sbi1kVSNKK25e/tu', 'Mai Thùy Trang',     '1997-05-19', 'https://i.pravatar.cc/400?img=32', 'https://picsum.photos/seed/cover21/1200/400', '2026-02-10 09:45:00', NULL, 'ACTIVE', 'FEMALE', 'Kiến trúc sư, mê không gian tối giản.',          '79', NULL, NULL, 'Quận 7, TP. Hồ Chí Minh', 'POSTGRADUATE',  'NO',        'NO'),
+(22, 'hongnhung','$2a$10$S.Tq3GEgeQencE1bRe7RXO4sYH5KkaVFyt9X1sbi1kVSNKK25e/tu', 'Lý Hồng Nhung',      '1998-04-22', 'https://i.pravatar.cc/400?img=24', 'https://picsum.photos/seed/cover22/1200/400', '2026-02-11 10:00:00', '2026-03-25 09:00:00', 'INACTIVE', 'FEMALE', 'Đang tạm nghỉ dùng app một thời gian.', '01', NULL, NULL, 'Tây Hồ, Hà Nội', 'UNIVERSITY', 'NO', 'NO');
 
 -- ---------------------------------------------------------------------
 -- USER_ROLE
@@ -79,7 +95,7 @@ INSERT INTO `user` (id, username, password, full_name, date_of_bird, avatar, cov
 INSERT INTO user_role (user_id, role_id) VALUES
 (1, 1),
 (2, 2), (3, 2), (4, 2), (5, 2), (6, 2), (7, 2), (8, 2), (9, 2), (10, 2), (11, 2),
-(12, 2), (13, 2), (14, 2), (15, 2), (16, 2), (17, 2), (18, 2), (19, 2), (20, 2), (21, 2);
+(12, 2), (13, 2), (14, 2), (15, 2), (16, 2), (17, 2), (18, 2), (19, 2), (20, 2), (21, 2), (22, 2);
 
 -- ---------------------------------------------------------------------
 -- SETTING (tiêu chí tìm kiếm của từng user)

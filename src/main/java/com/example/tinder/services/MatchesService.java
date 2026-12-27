@@ -9,4 +9,7 @@ public interface MatchesService {
     void unMatch(Long idUser, Long idUserUnMatch);
 
     void dropHeart(Long idUserAction, Long idUserAffected);
+
+    /** Hoàn tác lượt quẹt (like / dislike) gần nhất, trả về id người vừa được hoàn tác. */
+    Long undoLastSwipe(Long idUser);
 }

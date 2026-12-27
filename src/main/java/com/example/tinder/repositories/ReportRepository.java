@@ -15,6 +15,8 @@ import java.util.Date;
 @Repository
 public interface ReportRepository extends JpaRepository<Report, Long> {
 
+    long countByStatus(String status);
+
     boolean existsByIdUserReportAndIdUserReportedAndStatus(Long idUserReport, Long idUserReported, String status);
 
     /** Danh sách báo cáo cho admin, mới nhất trước. status null = tất cả. */

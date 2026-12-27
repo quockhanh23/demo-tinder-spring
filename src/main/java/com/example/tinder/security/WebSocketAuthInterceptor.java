@@ -29,6 +29,7 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor {
     static final String SESSION_TOKEN = "token";
 
     private final AuthService authService;
+    private final WebSocketSessionRegistry webSocketSessionRegistry;
 
     /** Id user của phiên WebSocket (dùng trong @MessageMapping). */
     public static Long userId(SimpMessageHeaderAccessor accessor) {
@@ -67,8 +68,11 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor {
                 default -> {
                 }
             }
-        } catch (UnauthorizedException e) {
-            throw new MessagingException(e.getMessage());
+        } catch (UnauthorizedException | MessagingException e) {
+            // Đang bật setPreserveReceiveOrder nên Spring chỉ ghi log lỗi ném ra ở đây, không báo cho client:
+            // phải tự đóng kết nối, nếu không client chờ mãi mà không biết đã bị từ chối
+            webSocketSessionRegistry.closeSession(accessor.getSessionId(), e.getMessage());
+            return null; // bỏ frame này
         }
         return message;
     }

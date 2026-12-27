@@ -54,6 +54,7 @@ public class MatchesServiceImpl implements MatchesService {
         // người sau chắc chắn thấy like của người trước -> không sót / không tạo trùng match
         lockPair(idUserAction, idUserAffected);
         checkValid(idUserAction, idUserAffected);
+        checkSelfActive(idUserAction);
         checkActive(idUserAffected);
         checkNotBlocked(idUserAction, idUserAffected);
         // Đổi ý: trước đó đã dislike thì bỏ dislike
@@ -162,6 +163,7 @@ public class MatchesServiceImpl implements MatchesService {
     @Override
     public void dropHeart(Long idUserAction, Long idUserAffected) {
         checkValid(idUserAction, idUserAffected);
+        checkSelfActive(idUserAction);
         checkActive(idUserAffected);
         checkNotBlocked(idUserAction, idUserAffected);
         if (!dropHeartRepository.existsByIdUserDropHeartAndIdUserReceive(idUserAction, idUserAffected)) {
@@ -169,7 +171,39 @@ public class MatchesServiceImpl implements MatchesService {
             heart.setIdUserDropHeart(idUserAction);
             heart.setIdUserReceive(idUserAffected);
             dropHeartRepository.save(heart);
+            // Báo realtime cho người được thả tim qua kênh "/user/{idUser}/queue/hearts"
+            try {
+                UserInfo sender = UserInfo.from(userRepository.findById(idUserAction).orElseThrow());
+                messagingTemplate.convertAndSend("/user/" + idUserAffected + "/queue/hearts",
+                        Map.of("fromUser", sender));
+            } catch (RuntimeException e) {
+                log.warn("Gửi thông báo thả tim {} -> {} thất bại: {}", idUserAction, idUserAffected, e.getMessage());
+            }
         }
+    }
+
+    @Override
+    @Transactional
+    public Long undoLastSwipe(Long idUser) {
+        LikeUser lastLike = likeUserRepository.findFirstByIdUserActionOrderByIdDesc(idUser).orElse(null);
+        DislikeUser lastDislike = dislikeUserRepository.findFirstByIdUserActionOrderByIdDesc(idUser).orElse(null);
+        if (lastLike == null && lastDislike == null) {
+            throw new InvalidException("Không có lượt quẹt nào để hoàn tác");
+        }
+        // Like và dislike nằm ở 2 bảng khác nhau -> so thời gian tạo để biết lượt nào mới hơn
+        boolean undoLike = lastDislike == null
+                || (lastLike != null && !lastLike.getCreatedAt().before(lastDislike.getCreatedAt()));
+        Long idUserAffected = undoLike ? lastLike.getIdUserAffected() : lastDislike.getIdUserAffected();
+        lockPair(idUser, idUserAffected);
+        if (undoLike) {
+            if (matchesRepository.existsMatch(idUser, idUserAffected)) {
+                throw new InvalidException("Hai bạn đã match, hãy dùng bỏ match nếu muốn");
+            }
+            likeUserRepository.delete(lastLike);
+        } else {
+            dislikeUserRepository.delete(lastDislike);
+        }
+        return idUserAffected;
     }
 
     private void lockPair(Long a, Long b) {
@@ -192,10 +226,29 @@ public class MatchesServiceImpl implements MatchesService {
         if (user.getStatus() != null && user.getStatus() != UserStatus.ACTIVE) {
             throw new InvalidException("Người dùng này hiện không hoạt động");
         }
-        if (user.getRoles() != null && user.getRoles().stream()
-                .anyMatch(role -> MessageConstants.ROLE_ADMIN.equals(role.getName()))) {
+        if (hasAdminRole(user)) {
             throw new InvalidException("Không thể thao tác với tài khoản này");
         }
+    }
+
+    /**
+     * Mình đang tạm ẩn, hoặc là admin, thì không like / thả tim được
+     * (người kia không thấy mình trong danh sách nào / không thích lại được).
+     */
+    private void checkSelfActive(Long idUser) {
+        User user = userRepository.findById(idUser).orElse(null);
+        if (user == null) return; // checkValid đã báo "User không tồn tại"
+        if (user.getStatus() != null && user.getStatus() != UserStatus.ACTIVE) {
+            throw new InvalidException(MessageConstants.SELF_INACTIVE);
+        }
+        if (hasAdminRole(user)) {
+            throw new InvalidException("Tài khoản admin không dùng được chức năng này");
+        }
+    }
+
+    private static boolean hasAdminRole(User user) {
+        return user.getRoles() != null && user.getRoles().stream()
+                .anyMatch(role -> MessageConstants.ROLE_ADMIN.equals(role.getName()));
     }
 
     private void checkValid(Long a, Long b) {

@@ -10,6 +10,8 @@ public interface ChatMessageService {
 
     Page<ChatMessage> getAllChatMessagePage(Pageable pageable, String searchText, Long idConversation);
 
+    long countAllUnread(Long idUser);
+
     long countUnread(Long idConversation, Long idUser);
 
     int markSeen(Long idConversation, Long idUser);

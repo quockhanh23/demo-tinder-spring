@@ -9,7 +9,6 @@ import lombok.Setter;
 import java.util.Date;
 
 @Entity
-// Index giúp các câu query tìm theo những cột này nhanh hơn
 @Table(indexes = {
         @Index(name = "idx_conversation_sender_recipient", columnList = "sender_id, recipient_id")
 })

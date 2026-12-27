@@ -3,18 +3,17 @@ package com.example.tinder.models;
 
 import com.example.tinder.common.BlockStatus;
 import jakarta.persistence.*;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
+import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
-import jakarta.validation.constraints.NotNull;
 import java.util.Date;
 
 @Entity
-// Index giúp các câu query tìm theo những cột này nhanh hơn
 @Table(indexes = {
         @Index(name = "idx_block_action_affected", columnList = "id_user_action, id_user_affected")
 })

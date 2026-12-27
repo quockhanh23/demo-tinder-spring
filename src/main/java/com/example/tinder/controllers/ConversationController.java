@@ -1,5 +1,6 @@
 package com.example.tinder.controllers;
 
+import com.example.tinder.dto.ChatItem;
 import com.example.tinder.common.Paging;
 
 import com.example.tinder.common.BlockStatus;
@@ -28,6 +29,7 @@ import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Date;
+import java.util.List;
 import java.util.Map;
 
 @Slf4j
@@ -47,6 +49,12 @@ public class ConversationController {
     @GetMapping("/getConversation")
     public Conversation getConversation(@RequestParam Long recipientId) {
         return conversationService.getConversation(CurrentUser.id(), recipientId);
+    }
+
+    /** Danh sách chat: mọi người đã match kèm id cuộc trò chuyện và số tin chưa đọc, lấy trong 1 lần gọi. */
+    @GetMapping("/getChatList")
+    public List<ChatItem> getChatList() {
+        return chatMessageService.getChatList(CurrentUser.id());
     }
 
     @PostMapping("/addConversation")

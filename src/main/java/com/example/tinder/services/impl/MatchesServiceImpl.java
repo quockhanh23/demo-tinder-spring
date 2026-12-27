@@ -122,6 +122,13 @@ public class MatchesServiceImpl implements MatchesService {
     }
 
     @Override
+    public boolean isMatched(Long idUser, Long idOther) {
+        return matchesRepository.existsMatch(idUser, idOther)
+                && userRepository.findById(idOther)
+                .map(u -> u.getStatus() == null || u.getStatus() == UserStatus.ACTIVE).orElse(false);
+    }
+
+    @Override
     @Transactional
     public void unMatch(Long idUser, Long idUserUnMatch) {
         lockPair(idUser, idUserUnMatch);

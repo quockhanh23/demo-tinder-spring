@@ -12,6 +12,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Map;
+
 @RestController
 @RequestMapping("/api/matches")
 @RequiredArgsConstructor
@@ -25,6 +27,12 @@ public class MatchesController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size) {
         return userService.getAllMatchPage(Paging.of(page, size), CurrentUser.id());
+    }
+
+    /** Mình có đang match với idOther không (trang chi tiết hiện nút nhắn tin hay nút thích). */
+    @GetMapping("/isMatched")
+    public Map<String, Boolean> isMatched(@RequestParam Long idOther) {
+        return Map.of("matched", matchesService.isMatched(CurrentUser.id(), idOther));
     }
 
     @DeleteMapping("/unmatch")

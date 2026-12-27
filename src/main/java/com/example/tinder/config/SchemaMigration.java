@@ -7,7 +7,6 @@ import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -34,7 +33,6 @@ public class SchemaMigration implements CommandLineRunner {
     @Override
     public void run(String... args) {
         enumToString("user", "status", "ACTIVE", "INACTIVE", "BANED", "DELETED");   // UserStatus
-        enumToString("user_log", "status", "ACTIVE", "INACTIVE", "BANED", "DELETED");
         enumToString("block", "status", "BLOCKED", "UN_BLOCK");                      // BlockStatus
         toBigint("conversation", "sender_id");
         toBigint("conversation", "recipient_id");

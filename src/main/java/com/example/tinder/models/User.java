@@ -2,22 +2,22 @@ package com.example.tinder.models;
 
 import com.example.tinder.common.UserStatus;
 import jakarta.persistence.*;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.DynamicUpdate;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.util.Date;
 import java.util.Set;
 
 @Entity
-// Index giúp các câu query tìm theo những cột này nhanh hơn
-@Table(indexes = {
-        @Index(name = "idx_user_username", columnList = "username")
-}, uniqueConstraints = {
-        // Không cho 2 tài khoản trùng tên đăng nhập (kể cả khi đăng ký cùng lúc)
+// Chỉ UPDATE các cột thực sự đổi: người dùng lưu hồ sơ / đổi mật khẩu không ghi đè trạng thái admin vừa đổi.
+// Muốn có tác dụng thì phải đọc và sửa entity trong cùng 1 transaction.
+@DynamicUpdate
+@Table(uniqueConstraints = {
         @UniqueConstraint(name = "uk_user_username", columnNames = "username")
 })
 @Getter
@@ -33,7 +33,6 @@ public class User {
     private String username;
     @Column(length = 60)
     private String password;
-    // Chỉ dùng để kiểm tra lúc đăng ký, không lưu xuống DB
     @Transient
     private String confirmPassword;
     @Column(length = 200)
@@ -51,7 +50,6 @@ public class User {
     private UserStatus status;
     @Column(length = 10)
     private String gender;
-    // Giới thiệu bản thân
     @Column(length = 500)
     private String bio;
 
@@ -65,7 +63,6 @@ public class User {
     @Column(length = 255)
     private String address;
 
-    // Thông tin lối sống (dùng để lọc theo Setting)
     @Column(length = 50)
     private String educationLevel;
     @Column(length = 20)

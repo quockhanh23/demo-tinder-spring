@@ -25,12 +25,17 @@ public class ControllerExceptionHandler {
 
     // Lỗi do client gửi sai dữ liệu -> 400
     @ExceptionHandler({InvalidException.class,
-            MethodArgumentTypeMismatchException.class,
             ConstraintViolationException.class,
-            HttpMessageNotReadableException.class,
             IllegalArgumentException.class})
     public ResponseEntity<ErrorMessage> badRequest(Exception exception, WebRequest request) {
         return build(HttpStatus.BAD_REQUEST, exception.getMessage(), null, request);
+    }
+
+    // Sai định dạng (JSON hỏng, ngày / số không đọc được): chi tiết tiếng Anh chỉ ghi vào log
+    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
+    public ResponseEntity<ErrorMessage> badFormat(Exception exception, WebRequest request) {
+        log.warn("Dữ liệu sai định dạng: {}", exception.getMessage());
+        return build(HttpStatus.BAD_REQUEST, "Dữ liệu nhập vào không đúng định dạng", null, request);
     }
 
     // Chưa đăng nhập / token sai / tài khoản bị khoá -> 401 (FE sẽ đăng xuất)

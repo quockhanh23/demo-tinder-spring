@@ -43,7 +43,7 @@ public class UserServiceImpl implements UserService {
 
     // Tuổi tối thiểu được hiện ở trang Khám phá
     private static final int MIN_AGE = MessageConstants.MIN_AGE;
-    private static final int MAX_AGE = 120;
+    private static final int MAX_AGE = MessageConstants.MAX_AGE;
     // Giới hạn của BCrypt
     private static final int MAX_PASSWORD_BYTES = 72;
 
@@ -109,6 +109,7 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
+    @Transactional
     public UserInfo changePassword(ChangePassword request) {
         User user = findById(request.getIdUser());
         if (request.getOldPassword() == null || isPasswordTooLong(request.getOldPassword())
@@ -126,6 +127,7 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
+    @Transactional
     public UserInfo updateUser(Long idUser, User user) {
         // Chỉ cập nhật các field client có gửi lên (khác null)
         User userUpdate = findById(idUser);
@@ -221,11 +223,12 @@ public class UserServiceImpl implements UserService {
         Setting setting = settingRepository.findFirstByIdUser(idUser);
         LocalDate today = LocalDate.now();
         if (setting != null && setting.getEndAge() > 0) {
+            // (chặn ở MAX_AGE: cài đặt cũ có thể đã lưu số quá lớn, vượt giới hạn ngày của DB)
             // tuổi <= endAge  <=>  sinh từ ngày (today - (endAge + 1) năm + 1 ngày)
-            minDob = toDate(today.minusYears(setting.getEndAge() + 1L).plusDays(1));
+            minDob = toDate(today.minusYears(Math.min(setting.getEndAge(), MAX_AGE) + 1L).plusDays(1));
         }
         // Luôn chỉ gợi ý người từ 18 tuổi (kể cả khi chưa lưu setting hoặc để tuổi nhỏ hơn)
-        int startAge = Math.max(MIN_AGE, setting != null ? setting.getStartAge() : 0);
+        int startAge = Math.max(MIN_AGE, setting != null ? Math.min(setting.getStartAge(), MAX_AGE) : 0);
         // tuổi >= startAge <=>  sinh trước ngày (today - startAge năm + 1 ngày)
         maxDob = toDate(today.minusYears(startAge).plusDays(1));
         // Các tiêu chí còn lại: để trống = không lọc

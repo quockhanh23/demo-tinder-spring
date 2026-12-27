@@ -20,6 +20,7 @@ import com.example.tinder.constant.MessageConstants;
 public class SettingController {
 
     private static final int MIN_AGE = MessageConstants.MIN_AGE;
+    private static final int MAX_AGE = MessageConstants.MAX_AGE;
 
     private final SettingRepository settingRepository;
     private final UserRepository userRepository;
@@ -46,6 +47,9 @@ public class SettingController {
         request.setIdUser(CurrentUser.id()); // chỉ sửa setting của chính mình
         if (request.getStartAge() < MIN_AGE) {
             throw new InvalidException("Tuổi bắt đầu tối thiểu là " + MIN_AGE);
+        }
+        if (request.getStartAge() > MAX_AGE || request.getEndAge() > MAX_AGE) {
+            throw new InvalidException("Tuổi tối đa là " + MAX_AGE);
         }
         if (request.getEndAge() > 0 && request.getStartAge() > request.getEndAge()) {
             throw new InvalidException("Khoảng tuổi không hợp lệ");

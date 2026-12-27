@@ -1,16 +1,15 @@
 package com.example.tinder.models;
 
 import jakarta.persistence.*;
+import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-import jakarta.validation.constraints.NotNull;
 import java.util.Date;
 
 @Entity
-// Index giúp các câu query tìm theo những cột này nhanh hơn
 @Table(indexes = {
         @Index(name = "idx_heart_receive", columnList = "id_user_receive, id_user_drop_heart")
 })

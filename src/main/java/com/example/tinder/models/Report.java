@@ -11,7 +11,6 @@ import java.util.Date;
 
 /** Báo cáo vi phạm: idUserReport báo cáo idUserReported. */
 @Entity
-// Index giúp các câu query tìm theo những cột này nhanh hơn
 @Table(indexes = {
         @Index(name = "idx_report_reported_status", columnList = "id_user_reported, status")
 })

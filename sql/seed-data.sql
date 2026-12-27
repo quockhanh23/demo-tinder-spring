@@ -43,7 +43,6 @@ TRUNCATE TABLE report;
 TRUNCATE TABLE image;
 TRUNCATE TABLE setting;
 TRUNCATE TABLE history_login;
-TRUNCATE TABLE user_log;
 TRUNCATE TABLE auth_token;
 TRUNCATE TABLE `user`;
 TRUNCATE TABLE role;

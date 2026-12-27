@@ -1,5 +1,8 @@
 package com.example.tinder.repositories;
 
+import com.example.tinder.dto.UnreadCount;
+import java.util.Collection;
+import java.util.List;
 import com.example.tinder.common.BlockStatus;
 import com.example.tinder.common.UserStatus;
 import com.example.tinder.models.ChatMessage;
@@ -24,6 +27,12 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
     @Query("SELECT COUNT(c) FROM ChatMessage c WHERE c.idConversation = :idConversation " +
             "AND c.senderId <> :idUser AND (c.status IS NULL OR c.status <> 'SEEN')")
     long countUnread(@Param("idConversation") Long idConversation, @Param("idUser") Long idUser);
+
+    /** Số tin chưa đọc của idUser theo từng cuộc trò chuyện (cuộc không có tin chưa đọc thì không trả về). */
+    @Query("SELECT new com.example.tinder.dto.UnreadCount(c.idConversation, COUNT(c)) FROM ChatMessage c " +
+            "WHERE c.idConversation IN :ids AND c.senderId <> :idUser AND (c.status IS NULL OR c.status <> 'SEEN') " +
+            "GROUP BY c.idConversation")
+    List<UnreadCount> countUnreadByConversation(@Param("ids") Collection<Long> ids, @Param("idUser") Long idUser);
 
     /**
      * Tổng số tin chưa đọc của idUser, chỉ tính các cuộc trò chuyện đang hiện ở trang chat

@@ -6,6 +6,9 @@ public interface MatchesService {
 
     void dislike(Long idUserAction, Long idUserAffected);
 
+    /** Đang match với idOther và người đó còn hoạt động (tức là nhắn tin được). */
+    boolean isMatched(Long idUser, Long idOther);
+
     void unMatch(Long idUser, Long idUserUnMatch);
 
     void dropHeart(Long idUserAction, Long idUserAffected);

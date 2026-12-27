@@ -96,7 +96,8 @@ public class AuthService {
         Date now = new Date();
         Date lastUsed = authToken.getLastUsedAt() != null ? authToken.getLastUsedAt() : authToken.getCreatedAt();
         if (lastUsed.before(idleCutoff(now)) || authToken.getCreatedAt().before(maxCutoff(now))) {
-            authTokenRepository.delete(authToken);
+            // Xoá bằng câu DELETE: nhiều request cùng lúc cùng xoá 1 token cũng không lỗi (delete(entity) thì lỗi 500)
+            authTokenRepository.deleteByTokenHash(authToken.getTokenHash());
             throw new UnauthorizedException("Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại");
         }
         User user = userRepository.findById(authToken.getIdUser()).orElse(null);
@@ -106,8 +107,7 @@ public class AuthService {
         }
         // Còn dùng thì gia hạn (thời hạn "không dùng" tính lại từ bây giờ)
         if (now.getTime() - lastUsed.getTime() > TOUCH_INTERVAL.toMillis()) {
-            authToken.setLastUsedAt(now);
-            authTokenRepository.save(authToken);
+            authTokenRepository.touch(authToken.getId(), now); // token vừa bị xoá (đăng xuất) thì bỏ qua, không lỗi
         }
         return user.getId();
     }

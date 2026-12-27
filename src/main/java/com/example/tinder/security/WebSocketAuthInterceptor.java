@@ -1,6 +1,7 @@
 package com.example.tinder.security;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
@@ -21,6 +22,7 @@ import java.util.Map;
  * - SEND: chỉ được gửi tới "/app/..." (không gửi thẳng vào kênh của người khác),
  *         và tài khoản phải còn hoạt động (bị khoá giữa chừng thì chặn ngay).
  */
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class WebSocketAuthInterceptor implements ChannelInterceptor {
@@ -73,6 +75,11 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor {
             // phải tự đóng kết nối, nếu không client chờ mãi mà không biết đã bị từ chối
             webSocketSessionRegistry.closeSession(accessor.getSessionId(), e.getMessage());
             return null; // bỏ frame này
+        } catch (RuntimeException e) {
+            // Lỗi hệ thống (vd: DB trục trặc): cũng phải đóng để client biết mà tự kết nối lại
+            log.error("Lỗi khi kiểm tra frame WebSocket {}", accessor.getCommand(), e);
+            webSocketSessionRegistry.closeSession(accessor.getSessionId(), "Lỗi hệ thống, vui lòng thử lại");
+            return null;
         }
         return message;
     }

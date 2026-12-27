@@ -21,6 +21,12 @@ public interface AuthTokenRepository extends JpaRepository<AuthToken, Long> {
     @Query("DELETE FROM AuthToken t WHERE t.tokenHash = :tokenHash")
     int deleteByTokenHash(@Param("tokenHash") String tokenHash);
 
+    /** Ghi lại lần cuối token được dùng. */
+    @Modifying
+    @Transactional
+    @Query("UPDATE AuthToken t SET t.lastUsedAt = :now WHERE t.id = :id")
+    int touch(@Param("id") Long id, @Param("now") Date now);
+
     /** Đăng xuất user khỏi mọi thiết bị (dùng khi bị khoá / xoá tài khoản). */
     @Modifying
     @Transactional

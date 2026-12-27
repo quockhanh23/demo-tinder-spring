@@ -203,14 +203,17 @@ public class MatchesServiceImpl implements MatchesService {
                 || (lastLike != null && !lastLike.getCreatedAt().before(lastDislike.getCreatedAt()));
         Long idUserAffected = undoLike ? lastLike.getIdUserAffected() : lastDislike.getIdUserAffected();
         lockPair(idUser, idUserAffected);
+        int deleted;
         if (undoLike) {
             if (matchesRepository.existsMatch(idUser, idUserAffected)) {
                 throw new InvalidException("Hai bạn đã match, hãy dùng bỏ match nếu muốn");
             }
-            likeUserRepository.delete(lastLike);
+            deleted = likeUserRepository.deleteRow(lastLike.getId());
         } else {
-            dislikeUserRepository.delete(lastDislike);
+            deleted = dislikeUserRepository.deleteRow(lastDislike.getId());
         }
+        // Bấm hoàn tác cùng lúc ở nhiều tab: chỉ 1 request được tính
+        if (deleted == 0) throw new InvalidException("Lượt quẹt này vừa được hoàn tác");
         return idUserAffected;
     }
 

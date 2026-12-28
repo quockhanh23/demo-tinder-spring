@@ -12,6 +12,7 @@ import com.example.tinder.models.Setting;
 import com.example.tinder.models.User;
 import com.example.tinder.repositories.BlockRepository;
 import com.example.tinder.repositories.HistoryLoginRepository;
+import com.example.tinder.repositories.MatchesRepository;
 import com.example.tinder.repositories.ReportRepository;
 import com.example.tinder.repositories.RoleRepository;
 import com.example.tinder.repositories.SettingRepository;
@@ -19,11 +20,13 @@ import com.example.tinder.repositories.UserRepository;
 import com.example.tinder.security.WebSocketSessionRegistry;
 import com.example.tinder.services.UserService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.data.domain.Pageable;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -35,8 +38,10 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Date;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Objects;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class UserServiceImpl implements UserService {
@@ -55,6 +60,8 @@ public class UserServiceImpl implements UserService {
     private final WebSocketSessionRegistry webSocketSessionRegistry;
     private final BlockRepository blockRepository;
     private final ReportRepository reportRepository;
+    private final MatchesRepository matchesRepository;
+    private final SimpMessagingTemplate messagingTemplate;
 
     @Override
     public void createUser(User user) {
@@ -183,6 +190,7 @@ public class UserServiceImpl implements UserService {
     @Transactional
     public void actionsUser(Long idUser, UserStatus action) {
         User user = findById(idUser);
+        boolean changed = user.getStatus() != action;
         user.setStatus(action);
         user.setUpdatedAt(new Date());
         userRepository.save(user);
@@ -194,6 +202,22 @@ public class UserServiceImpl implements UserService {
             // Ngắt kết nối realtime SAU khi lưu xong: ngắt trước thì client kết nối lại kịp lúc
             // trạng thái chưa lưu vẫn là ACTIVE -> lọt vào
             runAfterCommit(() -> webSocketSessionRegistry.closeUserSessions(idUser));
+        }
+        if (changed) runAfterCommit(() -> notifyMatchedUsers(idUser));
+    }
+
+    /**
+     * Khoá / tạm ẩn / mở lại tài khoản làm người này biến mất hoặc hiện lại trong danh sách match, chat của người khác:
+     * báo qua cùng kênh với bỏ match "/user/{idUser}/queue/unmatches" để FE của họ tải lại.
+     */
+    private void notifyMatchedUsers(Long idUser) {
+        // Trạng thái đã lưu xong: gửi thông báo lỗi thì chỉ ghi log, không biến request thành lỗi 500
+        try {
+            for (Long other : matchesRepository.findMatchedUserIds(idUser)) {
+                messagingTemplate.convertAndSend("/user/" + other + "/queue/unmatches", Map.of("idUser", idUser));
+            }
+        } catch (RuntimeException e) {
+            log.warn("Gửi thông báo đổi trạng thái của user {} thất bại: {}", idUser, e.getMessage());
         }
     }
 

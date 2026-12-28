@@ -155,7 +155,8 @@ public class ConversationController {
 
     /**
      * idUser mở cuộc trò chuyện -> đánh dấu đã xem các tin người kia gửi.
-     * Người kia nhận sự kiện qua "/user/{idNguoiKia}/queue/seen" để hiện "Đã xem".
+     * Người kia nhận sự kiện qua "/user/{idNguoiKia}/queue/seen" để hiện "Đã xem",
+     * các tab khác của idUser cũng nhận để xoá số tin chưa đọc.
      */
     @PutMapping("/markSeen")
     public Map<String, Integer> markSeen(@RequestParam Long idConversation) {
@@ -164,11 +165,12 @@ public class ConversationController {
         checkMember(conversation, idUser);
         int updated = chatMessageService.markSeen(idConversation, idUser);
         if (updated > 0) {
-            // Báo cho người còn lại trong cuộc trò chuyện
+            // Báo cho người còn lại trong cuộc trò chuyện và các tab khác của mình
             Long other = idUser.equals(conversation.getSenderId())
                     ? conversation.getRecipientId() : conversation.getSenderId();
-            messagingTemplate.convertAndSend("/user/" + other + "/queue/seen",
-                    Map.of("idConversation", idConversation, "seenBy", idUser));
+            Map<String, Long> event = Map.of("idConversation", idConversation, "seenBy", idUser);
+            messagingTemplate.convertAndSend("/user/" + other + "/queue/seen", event);
+            messagingTemplate.convertAndSend("/user/" + idUser + "/queue/seen", event);
         }
         return Map.of("updated", updated);
     }

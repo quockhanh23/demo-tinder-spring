@@ -84,6 +84,7 @@ public class MatchesServiceImpl implements MatchesService {
             // Nếu trước đó đã bỏ match rồi match lại thì mở lại cuộc trò chuyện cũ
             if (MessageConstants.CONVERSATION_UNMATCHED.equals(conversation.getStatus())) {
                 conversation.setStatus(null);
+                conversation.setUpdatedAt(new Date()); // vừa match lại -> lên đầu danh sách chat
                 conversationRepository.save(conversation);
             }
             // Chỉ gửi thông báo khi transaction đã commit thành công
@@ -106,6 +107,10 @@ public class MatchesServiceImpl implements MatchesService {
     @Override
     @Transactional
     public void dislike(Long idUserAction, Long idUserAffected) {
+        saveDislike(idUserAction, idUserAffected, false);
+    }
+
+    private void saveDislike(Long idUserAction, Long idUserAffected, boolean fromUnmatch) {
         lockPair(idUserAction, idUserAffected);
         checkValid(idUserAction, idUserAffected);
         if (matchesRepository.existsMatch(idUserAction, idUserAffected)) {
@@ -117,6 +122,7 @@ public class MatchesServiceImpl implements MatchesService {
             DislikeUser dislikeUser = new DislikeUser();
             dislikeUser.setIdUserAction(idUserAction);
             dislikeUser.setIdUserAffected(idUserAffected);
+            dislikeUser.setFromUnmatch(fromUnmatch);
             dislikeUserRepository.save(dislikeUser);
         }
     }
@@ -124,6 +130,7 @@ public class MatchesServiceImpl implements MatchesService {
     @Override
     public boolean isMatched(Long idUser, Long idOther) {
         return matchesRepository.existsMatch(idUser, idOther)
+                && !blockRepository.existsBlockBetween(idUser, idOther, BlockStatus.BLOCKED)
                 && userRepository.findById(idOther)
                 .map(u -> u.getStatus() == null || u.getStatus() == UserStatus.ACTIVE).orElse(false);
     }
@@ -139,8 +146,8 @@ public class MatchesServiceImpl implements MatchesService {
         // Xoá like của CẢ 2 phía: muốn match lại thì cả 2 phải like lại từ đầu
         // (trước đây like của người kia còn nguyên -> người bỏ match chỉ cần like lại là tự match)
         likeUserRepository.deleteByIdUserActionAndIdUserAffected(idUserUnMatch, idUser);
-        // Like của người bỏ match được dislike() xoá và đổi thành dislike -> không hiện lại khi quẹt
-        dislike(idUser, idUserUnMatch);
+        // Like của người bỏ match được saveDislike() xoá và đổi thành dislike -> không hiện lại khi quẹt
+        saveDislike(idUser, idUserUnMatch, true);
 
         // Khoá cuộc trò chuyện (vẫn giữ lịch sử tin nhắn)
         try {
@@ -152,6 +159,21 @@ public class MatchesServiceImpl implements MatchesService {
         } catch (InvalidException ignored) {
             // không có cuộc trò chuyện thì bỏ qua
         }
+
+        // Báo realtime cho cả 2 người (mọi tab) qua kênh "/user/{idUser}/queue/unmatches" để FE cập nhật danh sách
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    messagingTemplate.convertAndSend("/user/" + idUser + "/queue/unmatches",
+                            Map.of("idUser", idUserUnMatch));
+                    messagingTemplate.convertAndSend("/user/" + idUserUnMatch + "/queue/unmatches",
+                            Map.of("idUser", idUser));
+                } catch (RuntimeException e) {
+                    log.warn("Gửi thông báo bỏ match {} - {} thất bại: {}", idUser, idUserUnMatch, e.getMessage());
+                }
+            }
+        });
     }
 
     /**
@@ -200,8 +222,11 @@ public class MatchesServiceImpl implements MatchesService {
     @Override
     @Transactional
     public Long undoLastSwipe(Long idUser) {
+        // Khoá trước mọi câu đọc khác (đọc trước thì transaction giữ dữ liệu cũ, không thấy match vừa tạo).
+        // Chỉ cần khoá mình: like / dislike / unmatch liên quan tới mình đều khoá dòng này
+        lockPair(idUser, idUser);
         LikeUser lastLike = likeUserRepository.findFirstByIdUserActionOrderByIdDesc(idUser).orElse(null);
-        DislikeUser lastDislike = dislikeUserRepository.findFirstByIdUserActionOrderByIdDesc(idUser).orElse(null);
+        DislikeUser lastDislike = dislikeUserRepository.findLastSwipe(idUser).orElse(null);
         if (lastLike == null && lastDislike == null) {
             throw new InvalidException("Không có lượt quẹt nào để hoàn tác");
         }
@@ -209,7 +234,6 @@ public class MatchesServiceImpl implements MatchesService {
         boolean undoLike = lastDislike == null
                 || (lastLike != null && !lastLike.getCreatedAt().before(lastDislike.getCreatedAt()));
         Long idUserAffected = undoLike ? lastLike.getIdUserAffected() : lastDislike.getIdUserAffected();
-        lockPair(idUser, idUserAffected);
         int deleted;
         if (undoLike) {
             if (matchesRepository.existsMatch(idUser, idUserAffected)) {

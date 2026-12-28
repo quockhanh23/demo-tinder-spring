@@ -63,6 +63,8 @@ public class UserServiceImpl implements UserService {
         }
         // Bỏ dấu cách ở 2 đầu: "minhanh" và "minhanh " nhìn giống hệt nhau, không được là 2 tài khoản
         user.setUsername(user.getUsername().strip());
+        user.setFullName(StringUtils.stripToNull(user.getFullName())); // toàn dấu cách = chưa nhập -> FE hiện username
+        checkFullName(user.getFullName());
         if (!user.getPassword().equals(user.getConfirmPassword())) {
             throw new InvalidException("Mật khẩu xác nhận không khớp");
         }
@@ -131,7 +133,10 @@ public class UserServiceImpl implements UserService {
     public UserInfo updateUser(Long idUser, User user) {
         // Chỉ cập nhật các field client có gửi lên (khác null)
         User userUpdate = findById(idUser);
-        if (user.getFullName() != null) userUpdate.setFullName(user.getFullName());
+        if (user.getFullName() != null) {
+            userUpdate.setFullName(user.getFullName().strip());
+            checkFullName(userUpdate.getFullName());
+        }
         if (user.getGender() != null) userUpdate.setGender(user.getGender());
         if (user.getAvatar() != null) userUpdate.setAvatar(user.getAvatar());
         if (user.getCoverImage() != null) userUpdate.setCoverImage(user.getCoverImage());
@@ -207,7 +212,7 @@ public class UserServiceImpl implements UserService {
 
     @Override
     public Page<UserInfo> getAllUserPage(Pageable pageable, String searchText) {
-        return userRepository.getAllUserPage(pageable, escapeLike(StringUtils.defaultString(searchText)));
+        return userRepository.getAllUserPage(pageable, escapeLike(StringUtils.stripToEmpty(searchText)));
     }
 
     /** Escape ký tự đại diện của LIKE ('%', '_') và chính ký tự escape '!'. */
@@ -289,6 +294,10 @@ public class UserServiceImpl implements UserService {
             throw new InvalidException("Mật khẩu quá dài (tối đa " + MAX_PASSWORD_BYTES
                     + " byte, chữ có dấu tính 2-3 byte mỗi ký tự)");
         }
+    }
+
+    private static void checkFullName(String fullName) {
+        if (fullName != null && fullName.length() > 200) throw new InvalidException("Họ tên tối đa 200 ký tự");
     }
 
     private static boolean isPasswordTooLong(String password) {

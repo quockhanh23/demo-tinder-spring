@@ -14,6 +14,8 @@ import java.util.List;
 @Repository
 public interface BlockRepository extends JpaRepository<Block, Long> {
 
+    boolean existsByIdUserActionAndIdUserAffected(Long idUserAction, Long idUserAffected);
+
     List<Block> getAllByIdUserActionAndStatus(Long idUser, BlockStatus status);
 
     /**

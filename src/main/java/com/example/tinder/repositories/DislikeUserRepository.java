@@ -19,6 +19,8 @@ public interface DislikeUserRepository extends JpaRepository<DislikeUser, Long> 
     @Query("DELETE FROM DislikeUser x WHERE x.id = :id")
     int deleteRow(@Param("id") Long id);
 
-    /** Lượt quẹt gần nhất của idUserAction (dùng cho hoàn tác). */
-    Optional<DislikeUser> findFirstByIdUserActionOrderByIdDesc(Long idUserAction);
+    /** Lượt quẹt gần nhất của idUserAction (dùng cho hoàn tác), không tính dislike sinh ra do bỏ match. */
+    @Query("SELECT x FROM DislikeUser x WHERE x.idUserAction = :idUserAction " +
+            "AND (x.fromUnmatch IS NULL OR x.fromUnmatch = false) ORDER BY x.id DESC LIMIT 1")
+    Optional<DislikeUser> findLastSwipe(@Param("idUserAction") Long idUserAction);
 }

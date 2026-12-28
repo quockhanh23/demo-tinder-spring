@@ -18,6 +18,7 @@ import java.util.Map;
  * 1. Cột status lưu số thứ tự enum (0, 1, ...) -> lưu tên (ACTIVE, BLOCKED, ...).
  * 2. conversation.sender_id / recipient_id từ varchar -> bigint.
  * 3. Mật khẩu còn lưu chữ thường -> băm BCrypt.
+ * 4. User cũ chưa có trạng thái (NULL) -> ACTIVE.
  */
 @Slf4j
 @Component
@@ -34,10 +35,18 @@ public class SchemaMigration implements CommandLineRunner {
     public void run(String... args) {
         enumToString("user", "status", "ACTIVE", "INACTIVE", "BANED", "DELETED");   // UserStatus
         enumToString("block", "status", "BLOCKED", "UN_BLOCK");                      // BlockStatus
+        activateNullStatus();
         toBigint("conversation", "sender_id");
         toBigint("conversation", "recipient_id");
         hashPlainPasswords();
         hashAuthTokens();
+    }
+
+    /** User tạo từ bản cũ chưa có trạng thái: đặt ACTIVE để trang admin hiện và đếm đúng. */
+    private void activateNullStatus() {
+        if (columnType("user", "status") == null) return;
+        int rows = jdbc.update("UPDATE `user` SET status = 'ACTIVE' WHERE status IS NULL");
+        if (rows > 0) log.info("Đã đặt trạng thái ACTIVE cho {} user chưa có trạng thái", rows);
     }
 
     /**

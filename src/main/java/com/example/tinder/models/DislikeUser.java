@@ -28,4 +28,6 @@ public class DislikeUser {
     private Long idUserAction;
     @NotNull
     private Long idUserAffected;
+    // true = sinh ra do bỏ match, không phải lượt quẹt nên không hoàn tác được (null = dữ liệu cũ, coi là lượt quẹt)
+    private Boolean fromUnmatch;
 }

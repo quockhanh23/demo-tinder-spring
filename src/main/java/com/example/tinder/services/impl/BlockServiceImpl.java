@@ -9,23 +9,30 @@ import com.example.tinder.repositories.BlockRepository;
 import com.example.tinder.repositories.UserRepository;
 import com.example.tinder.services.BlockService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class BlockServiceImpl implements BlockService {
 
     private final BlockRepository blockRepository;
     private final UserRepository userRepository;
+    private final SimpMessagingTemplate messagingTemplate;
 
     @Override
     @Transactional
@@ -33,21 +40,25 @@ public class BlockServiceImpl implements BlockService {
         if (Objects.equals(request.getIdUserAction(), request.getIdUserAffected())) {
             throw new InvalidException("Không thể tự block chính mình");
         }
+        // Khoá cặp user trước mọi câu đọc khác: bấm block 2 lần cùng lúc thì request sau chờ request trước xong,
+        // thấy bản ghi vừa tạo -> không tạo trùng
+        userRepository.lockPair(request.getIdUserAction(), request.getIdUserAffected());
         if (!userRepository.existsById(request.getIdUserAffected())) {
             throw new InvalidException("User không tồn tại");
         }
-        // Khoá cặp user: bấm block 2 lần cùng lúc thì request sau chờ request trước xong,
-        // thấy bản ghi vừa tạo -> không tạo trùng
-        userRepository.lockPair(request.getIdUserAction(), request.getIdUserAffected());
-        // Nếu đã từng block thì bật lại (mọi bản ghi, kể cả bản trùng cũ), tránh tạo bản ghi mới
-        int updated = blockRepository.updateStatus(request.getIdUserAction(), request.getIdUserAffected(),
-                BlockStatus.BLOCKED, new Date());
-        if (updated == 0) {
+        // Kiểm tra bằng câu đọc thường, không dùng UPDATE để dò: UPDATE không khớp dòng nào vẫn khoá khoảng trống
+        // của index, nhiều người block cùng lúc sẽ chặn INSERT của nhau -> deadlock
+        if (blockRepository.existsByIdUserActionAndIdUserAffected(request.getIdUserAction(), request.getIdUserAffected())) {
+            // Đã từng block thì bật lại (mọi bản ghi, kể cả bản trùng cũ), tránh tạo bản ghi mới
+            blockRepository.updateStatus(request.getIdUserAction(), request.getIdUserAffected(),
+                    BlockStatus.BLOCKED, new Date());
+        } else {
             request.setId(null);
             request.setStatus(BlockStatus.BLOCKED);
             request.setUpdatedAt(new Date());
             blockRepository.save(request);
         }
+        notifyAfterCommit(request.getIdUserAction(), request.getIdUserAffected());
     }
 
     @Override
@@ -58,6 +69,25 @@ public class BlockServiceImpl implements BlockService {
         if (blockRepository.updateStatus(idUserAction, idUserAffected, BlockStatus.UN_BLOCK, new Date()) == 0) {
             throw new InvalidException(MessageConstants.NOT_FOUND);
         }
+        notifyAfterCommit(idUserAction, idUserAffected); // còn match thì cuộc trò chuyện hiện lại
+    }
+
+    /**
+     * Chặn / bỏ chặn làm danh sách match, chat của cả 2 thay đổi: báo qua cùng kênh với bỏ match
+     * "/user/{idUser}/queue/unmatches" để FE tải lại. Không cho biết lý do là bị chặn.
+     */
+    private void notifyAfterCommit(Long userA, Long userB) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    messagingTemplate.convertAndSend("/user/" + userA + "/queue/unmatches", Map.of("idUser", userB));
+                    messagingTemplate.convertAndSend("/user/" + userB + "/queue/unmatches", Map.of("idUser", userA));
+                } catch (RuntimeException e) {
+                    log.warn("Gửi thông báo chặn / bỏ chặn {} - {} thất bại: {}", userA, userB, e.getMessage());
+                }
+            }
+        });
     }
 
     @Override

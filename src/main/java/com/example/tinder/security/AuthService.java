@@ -77,8 +77,11 @@ public class AuthService {
         if (lastUsed.before(idleCutoff(now)) || authToken.getCreatedAt().before(maxCutoff(now))) {
             return "Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại";
         }
-        UserStatus status = userRepository.findById(authToken.getIdUser()).map(User::getStatus).orElse(null);
-        if (status == null || status == UserStatus.BANED || status == UserStatus.DELETED) return "Tài khoản đã bị khoá";
+        // Cùng điều kiện với authenticate(): status null (dữ liệu cũ) vẫn là đang hoạt động
+        User user = userRepository.findById(authToken.getIdUser()).orElse(null);
+        if (user == null || user.getStatus() == UserStatus.BANED || user.getStatus() == UserStatus.DELETED) {
+            return "Tài khoản đã bị khoá";
+        }
         return null;
     }
 

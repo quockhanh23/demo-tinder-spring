@@ -6,7 +6,7 @@ public interface MatchesService {
 
     void dislike(Long idUserAction, Long idUserAffected);
 
-    /** Đang match với idOther và người đó còn hoạt động (tức là nhắn tin được). */
+    /** Đang match với idOther người đó còn hoạt động và không ai chặn ai (tức là nhắn tin được). */
     boolean isMatched(Long idUser, Long idOther);
 
     void unMatch(Long idUser, Long idUserUnMatch);

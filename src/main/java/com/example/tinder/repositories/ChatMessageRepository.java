@@ -1,5 +1,6 @@
 package com.example.tinder.repositories;
 
+import com.example.tinder.dto.LastMessage;
 import com.example.tinder.dto.UnreadCount;
 import java.util.Collection;
 import java.util.List;
@@ -33,6 +34,11 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
             "WHERE c.idConversation IN :ids AND c.senderId <> :idUser AND (c.status IS NULL OR c.status <> 'SEEN') " +
             "GROUP BY c.idConversation")
     List<UnreadCount> countUnreadByConversation(@Param("ids") Collection<Long> ids, @Param("idUser") Long idUser);
+
+    /** Thời điểm tin mới nhất của từng cuộc trò chuyện (cuộc chưa có tin nào thì không trả về). */
+    @Query("SELECT new com.example.tinder.dto.LastMessage(c.idConversation, MAX(c.createdAt)) FROM ChatMessage c " +
+            "WHERE c.idConversation IN :ids AND c.createdAt IS NOT NULL GROUP BY c.idConversation")
+    List<LastMessage> findLastMessageTimes(@Param("ids") Collection<Long> ids);
 
     /**
      * Tổng số tin chưa đọc của idUser, chỉ tính các cuộc trò chuyện đang hiện ở trang chat

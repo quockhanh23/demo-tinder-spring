@@ -33,4 +33,4 @@ build/
 .vscode/
 
 ### Bi mat (mat khau DB, API key) ###
-src/main/resources/secrets.properties
+/secrets.properties

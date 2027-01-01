@@ -12,6 +12,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
 import java.util.Date;
+import java.util.Objects;
 
 @Service
 @RequiredArgsConstructor
@@ -40,7 +41,7 @@ public class ImageServiceImpl implements ImageService {
     public void deleteImage(Long idImage, Long idUser) {
         Image image = imageRepository.findById(idImage)
                 .orElseThrow(() -> new InvalidException(MessageConstants.NOT_FOUND));
-        if (!image.getIdUser().equals(idUser)) {
+        if (!Objects.equals(image.getIdUser(), idUser)) {
             throw new InvalidException("Bạn chỉ được xoá ảnh của mình");
         }
         image.setStatus(MessageConstants.STATUS_DELETED);

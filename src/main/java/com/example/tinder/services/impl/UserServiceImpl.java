@@ -189,6 +189,7 @@ public class UserServiceImpl implements UserService {
     @Override
     @Transactional
     public void actionsUser(Long idUser, UserStatus action) {
+        userRepository.lockPair(idUser, idUser); // khoá user trước rồi mới tới báo cáo (cùng thứ tự với handleReport)
         User user = findById(idUser);
         boolean changed = user.getStatus() != action;
         user.setStatus(action);
@@ -302,7 +303,9 @@ public class UserServiceImpl implements UserService {
     public void checkCanView(Long viewerId, Long targetId) {
         if (Objects.equals(viewerId, targetId) || isAdmin(viewerId)) return; // chính mình / admin xem được hết
         User target = findById(targetId);
-        boolean unavailable = target.getStatus() == UserStatus.BANED || target.getStatus() == UserStatus.DELETED;
+        // Đang tạm ẩn cũng coi như không xem được (giống trang Khám phá / danh sách match)
+        boolean unavailable = target.getStatus() == UserStatus.BANED || target.getStatus() == UserStatus.DELETED
+                || target.getStatus() == UserStatus.INACTIVE;
         // Báo chung "không tìm thấy" để không lộ việc mình bị người kia block
         if (unavailable || blockRepository.existsBlockBetween(viewerId, targetId, BlockStatus.BLOCKED)) {
             throw new InvalidException(MessageConstants.NOT_FOUND);

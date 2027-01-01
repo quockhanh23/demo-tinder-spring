@@ -23,7 +23,7 @@
 --                        hoặc minhanh vào Match > "Thả tim", thích thanhtam (17) -> match
 --    Chat / Đã xem     : minhanh <-> thuha (đã match, minhanh có 1 tin chưa đọc)
 --    Online            : minhanh và thuha cùng đăng nhập -> khung chat hiện "Đang hoạt động"
---    Thả tim (toast)   : thuha đang online, minhanh vào hồ sơ thuha bấm thả tim
+--    Thả tim (toast)   : bichngoc (19) đang online, minhanh vào hồ sơ bichngoc bấm thả tim (chưa match mới thả tim được)
 --    Bỏ match          : giabao (10) - bichngoc (19) đã bỏ match -> không nhắn tin được nữa
 --    Chặn              : thuytrang (21) đã chặn spammer (11)
 --    Admin             : admin / admin123 -> thống kê, 2 báo cáo chờ xử lý (về vanhung, quynhanh)

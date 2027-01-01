@@ -71,36 +71,38 @@ public class MatchesServiceImpl implements MatchesService {
             return false;
         }
 
-        // Cả 2 đã like nhau -> tạo match + cuộc trò chuyện
-        if (!matchesRepository.existsMatch(idUserAction, idUserAffected)) {
-            Matches matches = new Matches();
-            matches.setIdUser1(idUserAction);
-            matches.setIdUser2(idUserAffected);
-            matches.setStatus("MATCHED");
-            matchesRepository.save(matches);
-
-            Conversation conversation = conversationService
-                    .saveConversation(idUserAction, idUserAffected);
-            // Nếu trước đó đã bỏ match rồi match lại thì mở lại cuộc trò chuyện cũ
-            if (MessageConstants.CONVERSATION_UNMATCHED.equals(conversation.getStatus())) {
-                conversation.setStatus(null);
-                conversation.setUpdatedAt(new Date()); // vừa match lại -> lên đầu danh sách chat
-                conversationRepository.save(conversation);
-            }
-            // Chỉ gửi thông báo khi transaction đã commit thành công
-            Long idConversation = conversation.getId();
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    // Match đã lưu xong: gửi thông báo lỗi thì chỉ ghi log, không biến request thành lỗi 500
-                    try {
-                        notifyMatch(idUserAction, idUserAffected, idConversation);
-                    } catch (RuntimeException e) {
-                        log.warn("Gửi thông báo match {} - {} thất bại: {}", idUserAction, idUserAffected, e.getMessage());
-                    }
-                }
-            });
+        // Đã match từ trước (vd: bấm thích ở tab khác rồi) -> không báo match lần nữa
+        if (matchesRepository.existsMatch(idUserAction, idUserAffected)) {
+            return false;
         }
+        // Cả 2 đã like nhau -> tạo match + cuộc trò chuyện
+        Matches matches = new Matches();
+        matches.setIdUser1(idUserAction);
+        matches.setIdUser2(idUserAffected);
+        matches.setStatus("MATCHED");
+        matchesRepository.save(matches);
+
+        Conversation conversation = conversationService
+                .saveConversation(idUserAction, idUserAffected);
+        // Nếu trước đó đã bỏ match rồi match lại thì mở lại cuộc trò chuyện cũ
+        if (MessageConstants.CONVERSATION_UNMATCHED.equals(conversation.getStatus())) {
+            conversation.setStatus(null);
+            conversation.setUpdatedAt(new Date()); // vừa match lại -> lên đầu danh sách chat
+            conversationRepository.save(conversation);
+        }
+        // Chỉ gửi thông báo khi transaction đã commit thành công
+        Long idConversation = conversation.getId();
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                // Match đã lưu xong: gửi thông báo lỗi thì chỉ ghi log, không biến request thành lỗi 500
+                try {
+                    notifyMatch(idUserAction, idUserAffected, idConversation);
+                } catch (RuntimeException e) {
+                    log.warn("Gửi thông báo match {} - {} thất bại: {}", idUserAction, idUserAffected, e.getMessage());
+                }
+            }
+        });
         return true;
     }
 
@@ -197,6 +199,9 @@ public class MatchesServiceImpl implements MatchesService {
         checkSelfActive(idUserAction);
         checkActive(idUserAffected);
         checkNotBlocked(idUserAction, idUserAffected);
+        if (matchesRepository.existsMatch(idUserAction, idUserAffected)) {
+            throw new InvalidException("Hai bạn đã match, hãy nhắn tin trực tiếp");
+        }
         if (!dropHeartRepository.existsByIdUserDropHeartAndIdUserReceive(idUserAction, idUserAffected)) {
             DropHeartMessage heart = new DropHeartMessage();
             heart.setIdUserDropHeart(idUserAction);

@@ -4,16 +4,27 @@ import com.example.tinder.dto.ReportInfo;
 import com.example.tinder.models.Report;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.Date;
+import java.util.Optional;
 
 @Repository
 public interface ReportRepository extends JpaRepository<Report, Long> {
+
+    /** Đọc báo cáo và khoá dòng tới hết transaction: 2 admin xử lý cùng lúc thì người sau phải chờ. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM Report r WHERE r.id = :id")
+    Optional<Report> findByIdForUpdate(@Param("id") Long id);
+
+    @Query("SELECT r.idUserReported FROM Report r WHERE r.id = :id")
+    Optional<Long> findReportedUserId(@Param("id") Long id);
 
     long countByStatus(String status);
 

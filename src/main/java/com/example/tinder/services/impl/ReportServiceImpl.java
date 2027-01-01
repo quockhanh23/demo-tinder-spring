@@ -60,7 +60,13 @@ public class ReportServiceImpl implements ReportService {
     @Override
     @Transactional
     public void handleReport(Long idReport, boolean ban) {
-        Report report = reportRepository.findById(idReport)
+        // Khoá theo cùng thứ tự với mọi chỗ khác: user trước, báo cáo sau -> 2 admin thao tác cùng lúc không bị deadlock
+        // Chỉ đọc id (không nạp entity): nạp entity trước thì câu khoá phía dưới trả lại bản cũ trong cache của Hibernate
+        Long reported = reportRepository.findReportedUserId(idReport)
+                .orElseThrow(() -> new InvalidException(MessageConstants.NOT_FOUND));
+        userRepository.lockPair(reported, reported);
+        // Đọc lại sau khi khoá: admin khác có thể vừa xử lý xong
+        Report report = reportRepository.findByIdForUpdate(idReport)
                 .orElseThrow(() -> new InvalidException(MessageConstants.NOT_FOUND));
         if (!MessageConstants.REPORT_PENDING.equals(report.getStatus())) {
             throw new InvalidException("Báo cáo này đã được xử lý");

@@ -26,9 +26,11 @@ import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -44,6 +46,7 @@ public class ConversationController {
     private final BlockRepository blockRepository;
     private final UserRepository userRepository;
     private final MatchesRepository matchesRepository;
+    private final TransactionTemplate transactionTemplate;
 
     /** Cuộc trò chuyện giữa người đang đăng nhập và recipientId. */
     @GetMapping("/getConversation")
@@ -76,22 +79,47 @@ public class ConversationController {
     @MessageMapping("/chat")
     public void processMessage(@Payload ChatMessage chatMessage, SimpMessageHeaderAccessor headers) {
         // Người gửi lấy từ phiên WebSocket đã xác thực, không tin senderId client gửi lên
-        chatMessage.setSenderId(WebSocketAuthInterceptor.userId(headers));
+        Long sender = WebSocketAuthInterceptor.userId(headers);
+        // Giữ lại nội dung client gửi để báo lỗi kèm theo (FE biết đúng tin nào bị từ chối)
+        Long idConversation = chatMessage.getIdConversation();
+        String content = chatMessage.getContent();
+        try {
+            sendMessage(chatMessage, sender);
+        } catch (RuntimeException e) {
+            sendError(sender, e, idConversation, content);
+        }
+    }
+
+    private void sendMessage(ChatMessage chatMessage, Long sender) {
+        chatMessage.setSenderId(sender);
         if (chatMessage.getIdConversation() == null) {
             throw new InvalidException("Thiếu idConversation");
         }
         if (StringUtils.isBlank(chatMessage.getContent()) || chatMessage.getContent().length() > 500) {
             throw new InvalidException("Nội dung tin nhắn trống hoặc quá 500 ký tự");
         }
-        Conversation conversation = conversationService.getConversationById(chatMessage.getIdConversation());
+        // Đọc ngoài transaction, chỉ để biết cặp user cần khoá
+        Conversation pair = conversationService.getConversationById(chatMessage.getIdConversation());
+        checkMember(pair, sender);
+        // Kiểm tra + lưu trong 1 transaction có khoá cặp user (giống like / bỏ match / block):
+        // người kia bỏ match hoặc block đúng lúc này thì 1 trong 2 phải chờ, tin không lọt qua
+        ChatMessage saved = transactionTemplate.execute(status ->
+                checkAndSave(chatMessage, pair.getSenderId(), pair.getRecipientId()));
+        // Đã commit xong mới đẩy tin tới 2 người
+        messagingTemplate.convertAndSend("/user/" + pair.getRecipientId() + "/queue/messages", saved);
+        messagingTemplate.convertAndSend("/user/" + pair.getSenderId() + "/queue/messages", saved);
+    }
 
-        checkMember(conversation, chatMessage.getSenderId());
+    private ChatMessage checkAndSave(ChatMessage chatMessage, Long userA, Long userB) {
+        userRepository.lockPair(userA, userB); // khoá trước mọi câu đọc khác
+        // Đọc lại sau khi khoá để thấy thay đổi vừa commit (bỏ match...)
+        Conversation conversation = conversationService.getConversationById(chatMessage.getIdConversation());
         // Đã bỏ match thì không nhắn được nữa
         if (MessageConstants.CONVERSATION_UNMATCHED.equals(conversation.getStatus())) {
             throw new InvalidException("Hai bạn đã bỏ match");
         }
         // Phải đang match mới nhắn được
-        if (!matchesRepository.existsMatch(conversation.getSenderId(), conversation.getRecipientId())) {
+        if (!matchesRepository.existsMatch(userA, userB)) {
             throw new InvalidException("Hai bạn chưa match nên chưa thể nhắn tin");
         }
         // Người gửi đang tạm ẩn: người nhận không thấy cuộc trò chuyện này nên không cho gửi
@@ -100,43 +128,49 @@ public class ConversationController {
             throw new InvalidException(MessageConstants.SELF_INACTIVE);
         }
         // Người nhận bị khoá / xoá / tạm ẩn thì không nhắn được
-        Long recipient = chatMessage.getSenderId().equals(conversation.getSenderId())
-                ? conversation.getRecipientId() : conversation.getSenderId();
+        Long recipient = chatMessage.getSenderId().equals(userA) ? userB : userA;
         UserStatus recipientStatus = userRepository.findById(recipient).map(User::getStatus).orElse(null);
         if (recipientStatus != null && recipientStatus != UserStatus.ACTIVE) {
             throw new InvalidException("Người dùng này hiện không hoạt động");
         }
         // Đã block nhau thì không nhắn được
-        if (blockRepository.existsBlockBetween(conversation.getSenderId(),
-                conversation.getRecipientId(), BlockStatus.BLOCKED)) {
+        if (blockRepository.existsBlockBetween(userA, userB, BlockStatus.BLOCKED)) {
             throw new InvalidException("Không thể nhắn tin vì đã bị block");
         }
 
         chatMessage.setId(null);
         chatMessage.setCreatedAt(new Date());
         chatMessage.setStatus(MessageConstants.MESSAGE_SENT);
-        ChatMessage saved = chatMessageService.saveChatMessage(chatMessage);
+        return chatMessageService.saveChatMessage(chatMessage);
+    }
 
-        messagingTemplate.convertAndSend("/user/" + conversation.getRecipientId() + "/queue/messages", saved);
-        messagingTemplate.convertAndSend("/user/" + conversation.getSenderId() + "/queue/messages", saved);
+    /** Lỗi xảy ra trước khi vào processMessage (vd: JSON hỏng): không biết tin nào nên không kèm nội dung. */
+    @MessageExceptionHandler
+    public void handleMessageError(Exception e, SimpMessageHeaderAccessor headers) {
+        Long idUser;
+        try {
+            idUser = WebSocketAuthInterceptor.userId(headers);
+        } catch (RuntimeException ignored) {
+            log.warn("Gửi tin nhắn thất bại: {}", e.getMessage());
+            return; // không biết người gửi là ai thì không có chỗ để báo
+        }
+        sendError(idUser, e, null, null);
     }
 
     /**
      * Gửi tin nhắn thất bại (bị block, đã bỏ match, quá dài...): báo cho người gửi
      * qua kênh riêng "/user/{idUser}/queue/errors" để FE hiện lỗi thay vì im lặng.
+     * Kèm idConversation + content để tab đã gửi tin đó nhận ra (mọi tab của user đều nghe kênh này).
      */
-    @MessageExceptionHandler
-    public void handleMessageError(Exception e, SimpMessageHeaderAccessor headers) {
+    private void sendError(Long idUser, Exception e, Long idConversation, String content) {
         log.warn("Gửi tin nhắn thất bại: {}", e.getMessage());
-        Long idUser;
-        try {
-            idUser = WebSocketAuthInterceptor.userId(headers);
-        } catch (RuntimeException ignored) {
-            return; // không biết người gửi là ai thì không có chỗ để báo
-        }
         // Lỗi nghiệp vụ thì báo đúng lý do, lỗi khác không để lộ chi tiết nội bộ
         String message = e instanceof InvalidException ? e.getMessage() : "Gửi tin nhắn thất bại, vui lòng thử lại";
-        messagingTemplate.convertAndSend("/user/" + idUser + "/queue/errors", Map.of("message", message));
+        Map<String, Object> event = new HashMap<>(); // HashMap vì idConversation / content có thể null
+        event.put("message", message);
+        event.put("idConversation", idConversation);
+        event.put("content", content);
+        messagingTemplate.convertAndSend("/user/" + idUser + "/queue/errors", event);
     }
 
     /** Tổng số tin chưa đọc của người đang đăng nhập (hiện trên menu). */

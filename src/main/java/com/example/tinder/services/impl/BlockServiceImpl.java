@@ -65,6 +65,10 @@ public class BlockServiceImpl implements BlockService {
     @Transactional
     public void unBlock(Long idUserAction, Long idUserAffected) {
         userRepository.lockPair(idUserAction, idUserAffected);
+        // Chưa chặn (hoặc đã bỏ chặn rồi, vd bấm 2 lần) thì báo không tìm thấy
+        if (!blockRepository.existsByIdUserActionAndIdUserAffectedAndStatus(idUserAction, idUserAffected, BlockStatus.BLOCKED)) {
+            throw new InvalidException(MessageConstants.NOT_FOUND);
+        }
         // Bỏ chặn mọi bản ghi (nếu dữ liệu cũ bị trùng thì không còn bản nào sót lại ở trạng thái BLOCKED)
         if (blockRepository.updateStatus(idUserAction, idUserAffected, BlockStatus.UN_BLOCK, new Date()) == 0) {
             throw new InvalidException(MessageConstants.NOT_FOUND);
